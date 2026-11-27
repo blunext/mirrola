@@ -26,6 +26,8 @@ type step struct {
 	args  []string
 	// fn, when set, runs instead of docker (e.g. starting the engine).
 	fn func(ctx context.Context, line func(string)) error
+	// watch, when set, also sees every output line (e.g. to count dead links).
+	watch func(string)
 }
 
 // execFunc runs one command and hands every output line (stdout and stderr)
@@ -78,10 +80,14 @@ func (r *runner) start(name string, steps []step, finish func(err error, failed 
 		for i, s := range steps {
 			r.setProgress(&progress{Kind: "spin", Title: s.title})
 			r.addLog("== " + s.title)
+			line := r.addLog
+			if s.watch != nil {
+				line = func(l string) { s.watch(l); r.addLog(l) }
+			}
 			if s.fn != nil {
-				err = s.fn(context.Background(), r.addLog)
+				err = s.fn(context.Background(), line)
 			} else {
-				err = r.exec(context.Background(), r.dir, s.args, r.addLog)
+				err = r.exec(context.Background(), r.dir, s.args, line)
 			}
 			if err != nil {
 				failed = i

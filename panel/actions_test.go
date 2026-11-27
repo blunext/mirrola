@@ -165,3 +165,80 @@ func TestEnd(t *testing.T) {
 		t.Fatalf("ran %v, stopped %d, result %+v", f.ran, stopped, s.Result)
 	}
 }
+
+// publishExec is fakeExec plus the output lines a real publish prints.
+func publishExec(f *fakeExec, crawlOut, releaseOut string) execFunc {
+	return func(ctx context.Context, dir string, args []string, line func(string)) error {
+		joined := strings.Join(args, " ")
+		if strings.HasSuffix(joined, "tools crawl") && crawlOut != "" {
+			line(crawlOut)
+		}
+		if strings.HasSuffix(joined, "tools release") && releaseOut != "" {
+			line(releaseOut)
+		}
+		return f.run(ctx, dir, args, line)
+	}
+}
+
+func TestPublish(t *testing.T) {
+	f := &fakeExec{}
+	a := testActions(f, nil)
+	a.run.exec = publishExec(f, "", "Wypuszczono abc1234; Pages buduje olamundo.pl.")
+	if err := a.do("publish"); err != nil {
+		t.Fatal(err)
+	}
+	s := waitIdle(t, a.run)
+	want := "compose run --rm -T --build tools snapshot\n" +
+		"compose run --rm -T --build tools crawl\n" +
+		"compose run --rm -T --build tools publish\n" +
+		"compose run --rm -T --build tools release"
+	if cmds(f) != want || s.Result.Kind != "ok" || s.Result.URL != siteURL || !strings.HasPrefix(s.Result.Title, "Gotowe") {
+		t.Fatalf("ran:\n%s\nresult %+v", cmds(f), s.Result)
+	}
+}
+
+func TestPublishDeadLinksAndNothingNew(t *testing.T) {
+	f := &fakeExec{}
+	a := testActions(f, nil)
+	a.run.exec = publishExec(f,
+		"[WARN] 2 link(s) skipped, dead or redirecting to another host (fix them in WordPress, or use -strict to fail):",
+		"Nic do wypuszczenia: main = development.")
+	a.do("publish") //nolint:errcheck
+	s := waitIdle(t, a.run)
+	if s.Result.Kind != "warn" || s.Result.Title != "Wysłane, ale 2 linki prowadzą donikąd" {
+		t.Fatalf("result %+v", s.Result)
+	}
+
+	f = &fakeExec{}
+	a = testActions(f, nil)
+	a.run.exec = publishExec(f, "", "Nic do wypuszczenia: main = development.")
+	a.do("publish") //nolint:errcheck
+	if s := waitIdle(t, a.run); s.Result.Kind != "ok" || s.Result.Title != "Nic nowego do wysłania" {
+		t.Fatalf("result %+v", s.Result)
+	}
+}
+
+func TestPublishStopsAtFailure(t *testing.T) {
+	f := &fakeExec{}
+	a := testActions(f, nil)
+	a.run.exec = func(ctx context.Context, dir string, args []string, line func(string)) error {
+		f.run(ctx, dir, args, line) //nolint:errcheck
+		if strings.HasSuffix(strings.Join(args, " "), "tools crawl") {
+			return errors.New("exit status 1")
+		}
+		return nil
+	}
+	a.do("publish") //nolint:errcheck
+	s := waitIdle(t, a.run)
+	if len(f.ran) != 2 || s.Result.Kind != "err" || !strings.Contains(s.Result.Text, "zapisana w chmurze") {
+		t.Fatalf("ran %v, result %+v", f.ran, s.Result)
+	}
+}
+
+func TestPlural(t *testing.T) {
+	for n, want := range map[int]string{1: "link", 2: "linki", 4: "linki", 5: "linków", 12: "linków", 22: "linki", 25: "linków"} {
+		if got := plural(n, "link", "linki", "linków"); got != want {
+			t.Errorf("plural(%d) = %s, want %s", n, got, want)
+		}
+	}
+}

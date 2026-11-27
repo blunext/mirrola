@@ -55,8 +55,6 @@ func TestGuard(t *testing.T) {
 		{"action wrong token", "POST", "/api/action/start", "127.0.0.1:8090", map[string]string{"X-Olamundo-Token": "nope"}, 403},
 		{"action foreign origin", "POST", "/api/action/start", "127.0.0.1:8090",
 			map[string]string{"X-Olamundo-Token": "tok123", "Origin": "https://evil.example"}, 403},
-		{"action ok (not implemented yet)", "POST", "/api/action/publish", "127.0.0.1:8090", good, http.StatusNotImplemented},
-		{"action ok without origin", "POST", "/api/action/publish", "127.0.0.1:8090", map[string]string{"X-Olamundo-Token": "tok123"}, http.StatusNotImplemented},
 		{"unknown action", "POST", "/api/action/rm", "127.0.0.1:8090", good, 404},
 		{"unknown path", "GET", "/etc/passwd", "127.0.0.1:8090", nil, 404},
 	}
@@ -66,5 +64,21 @@ func TestGuard(t *testing.T) {
 				t.Errorf("%s %s (Host %s) = %d, want %d", c.method, c.path, c.host, got, c.want)
 			}
 		})
+	}
+}
+
+// With the right token (and Origin, or none), an action is accepted.
+func TestActionAccepted(t *testing.T) {
+	for _, hdr := range []map[string]string{
+		{"X-Olamundo-Token": "tok123", "Origin": "http://127.0.0.1:8090"},
+		{"X-Olamundo-Token": "tok123"},
+	} {
+		f := &fakeExec{}
+		run := newRunner(".", f.run)
+		s := newServer(testPort, "tok123", run)
+		if got := do(t, s, "POST", "/api/action/save", "127.0.0.1:8090", hdr).Code; got != http.StatusAccepted {
+			t.Fatalf("headers %v: %d, want 202", hdr, got)
+		}
+		waitIdle(t, run)
 	}
 }

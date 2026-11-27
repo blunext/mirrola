@@ -3,8 +3,11 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os/exec"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -58,6 +61,8 @@ func (a *panelActions) do(name string) error {
 		return a.preview()
 	case "end":
 		return a.end()
+	case "publish":
+		return a.publish()
 	}
 	return errUnknown
 }
@@ -184,6 +189,65 @@ func (a *panelActions) save() error {
 		return &result{Kind: "err", Title: "Nie udało się zapisać w chmurze",
 			Text: "Twoja praca jest dalej w lokalnym WordPressie, nic nie przepadło. " + tryAgain}
 	})
+}
+
+// deadLinksRe matches the crawler's summary of skipped links (crawler.go).
+var deadLinksRe = regexp.MustCompile(`^\[WARN\] (\d+) link\(s\) skipped`)
+
+// publish: "Wyślij na olamundo.pl" = make snapshot, make crawl, make publish
+// and make release in one go (the owner waived the preview-before-release
+// rule for the panel only; make stays step by step). Without STRICT: dead
+// links don't stop it, they show as a warning.
+func (a *panelActions) publish() error {
+	dead, unchanged := 0, false
+	crawl := crawlStep
+	crawl.watch = func(l string) {
+		if m := deadLinksRe.FindStringSubmatch(l); m != nil {
+			dead, _ = strconv.Atoi(m[1])
+		}
+	}
+	steps := []step{
+		saveStep,
+		crawl,
+		{title: "Wysyłam podgląd…", args: compose("run", "--rm", "-T", "--build", "tools", "publish")},
+		{title: "Publikuję na olamundo.pl…", args: compose("run", "--rm", "-T", "--build", "tools", "release"),
+			watch: func(l string) { unchanged = unchanged || strings.HasPrefix(l, "Nic do wypuszczenia") }},
+	}
+	return a.startAction("publish", steps, func(err error, failed int) *result {
+		if err != nil {
+			text := map[int]string{
+				0: "Nie udało się zapisać w chmurze. Nic nie zostało wysłane, Twoja praca jest dalej w lokalnym WordPressie.",
+				1: "Strona nie została wysłana, ale Twoja praca jest zapisana w chmurze.",
+				2: "Strona nie została wysłana, ale Twoja praca jest zapisana w chmurze.",
+				3: "Twoja praca jest zapisana w chmurze, ale strona na olamundo.pl się nie zmieniła.",
+			}[failed]
+			return &result{Kind: "err", Title: "Coś poszło nie tak", Text: text + " " + tryAgain}
+		}
+		res := &result{Kind: "ok", Title: "Gotowe! Strona jest już na olamundo.pl",
+			Text: "Zmiana pojawi się na stronie w ciągu minuty, dwóch. Możesz pisać dalej albo zakończyć pracę.",
+			URL:  siteURL, URLLabel: "Otwórz olamundo.pl ↗"}
+		if unchanged {
+			res.Title, res.Text = "Nic nowego do wysłania", "Strona na olamundo.pl jest już aktualna. Twoja praca jest zapisana w chmurze."
+		}
+		if dead > 0 {
+			res.Kind = "warn"
+			res.Title = fmt.Sprintf("Wysłane, ale %d %s %s donikąd", dead,
+				plural(dead, "link", "linki", "linków"), plural(dead, "prowadzi", "prowadzą", "prowadzi"))
+			res.Text = "Strona jest na olamundo.pl. Linki są wypisane w logach; popraw je przy okazji w WordPressie."
+		}
+		return res
+	})
+}
+
+// plural picks the Polish form for n: 1 link, 2–4 linki, 5+ linków (12–14 linków).
+func plural(n int, one, few, many string) string {
+	if n == 1 {
+		return one
+	}
+	if d, t := n%10, n%100; d >= 2 && d <= 4 && (t < 12 || t > 14) {
+		return few
+	}
+	return many
 }
 
 // end: "Zakończ pracę" = make stop answering "t": snapshot, then stop the
