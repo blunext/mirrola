@@ -41,7 +41,10 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "8000:8000"   # same port inside: see apache/ports.conf
+      # Only this computer (127.0.0.1): on all interfaces anyone on the same
+      # network (café Wi-Fi) could reach wp-login.php and xmlrpc.php.
+      # Same port inside: see apache/ports.conf.
+      - "127.0.0.1:8000:8000"
     restart: always
     container_name: wordpress
     environment: *wp-env
