@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="olamundo-token" content="__OLAMUNDO_TOKEN__">
+<title>Blog olamundo.pl</title>
+<style>
+:root{
+  --bg:#F3F4F6;--surface:#FFFFFF;--border:#D9DDE3;--text:#1B1F24;--muted:#566070;
+  --accent:#1F5FD1;--on-accent:#FFFFFF;--accent-soft:#E8EFFC;
+  --ok:#17744B;--ok-soft:#E5F3EB;--err:#B92F1D;--err-soft:#FCEBE8;
+  --warn:#7A5000;--warn-soft:#FFF3D1;--log:#15181D;--log-text:#D6DAE0;
+  color-scheme:light dark;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#111317;--surface:#1A1D23;--border:#2D323B;--text:#E8EAED;--muted:#A0A7B2;
+  --accent:#6E9BF2;--on-accent:#0B1020;--accent-soft:#1E2A44;
+  --ok:#4CC38A;--ok-soft:#15291F;--err:#FF8A78;--err-soft:#3A1D1A;
+  --warn:#F0C060;--warn-soft:#2E2512;--log:#0A0C0F;--log-text:#C9CED6;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,'Segoe UI',system-ui,Roboto,sans-serif;
+  min-height:100vh;display:flex;justify-content:center;padding:48px 16px}
+a{color:inherit}
+button{font:inherit}
+[hidden]{display:none!important}
+.card{width:100%;max-width:560px;align-self:flex-start;background:var(--surface);border:1px solid var(--border);
+  border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:16px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.head h1{margin:0;font-size:17px;font-weight:800}
+.head-right{display:flex;align-items:center;gap:12px}
+.pill{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;padding:5px 10px;border-radius:999px;font-size:13px;font-weight:700}
+.pill .dot{width:8px;height:8px;border-radius:50%;background:currentColor}
+.pill.off{background:var(--err-soft);color:var(--err)}
+.pill.busy{background:var(--warn-soft);color:var(--warn)}
+.pill.on{background:var(--ok-soft);color:var(--ok)}
+.link{font-size:14px;font-weight:600;color:var(--accent)}
+.warnbar{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:10px;background:var(--warn-soft);
+  color:var(--warn);font-size:14px;font-weight:600}
+.warnbar svg{flex:none}
+.msg{display:flex;flex-direction:column;gap:6px;padding:14px 16px;border-radius:12px;border:1px solid transparent}
+.msg .t{font-size:15px;font-weight:800}
+.msg .x{font-size:14px;line-height:1.45;color:var(--text)}
+.msg a{align-self:flex-start;font-size:15px;font-weight:700}
+.msg.info{background:var(--bg);border-color:var(--border)}
+.msg.ok{background:var(--ok-soft)} .msg.ok .t,.msg.ok a{color:var(--ok)}
+.msg.warn{background:var(--warn-soft)} .msg.warn .t,.msg.warn a{color:var(--warn)}
+.msg.err{background:var(--err-soft)} .msg.err .t,.msg.err a{color:var(--err)}
+.offview{display:flex;flex-direction:column;gap:12px;padding:8px 0}
+.offview p{margin:0;font-size:15px;line-height:1.45;color:var(--muted)}
+.btn{display:flex;align-items:center;justify-content:center;gap:10px;border-radius:12px;cursor:pointer;
+  min-height:52px;padding:6px 14px;font-size:15px;font-weight:700;border:1px solid var(--border);
+  background:var(--surface);color:var(--text);line-height:1.2}
+.btn svg{flex:none}
+.btn.primary{border:0;background:var(--accent);color:var(--on-accent);font-size:18px;font-weight:800;min-height:68px;border-radius:14px}
+.btn.big{min-height:72px;font-size:19px}
+.btn.end{border:2px solid var(--text);background:transparent;font-size:16px;font-weight:800}
+.btn:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.work{display:flex;flex-direction:column;gap:10px}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.sep{height:1px;background:var(--border);margin:6px 0}
+.hint{font-size:13px;color:var(--muted);text-align:center}
+.busy{display:flex;flex-direction:column;gap:14px;padding:20px;border-radius:14px;background:var(--accent-soft)}
+.busy-title{display:flex;align-items:center;gap:12px;color:var(--accent);font-size:17px;font-weight:800}
+.spin{display:inline-block;flex:none;width:20px;height:20px;border-radius:50%;border:2.5px solid currentColor;
+  border-right-color:transparent;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation-duration:2.4s}}
+.bar-row{display:flex;align-items:center;gap:12px}
+.bar{flex:1;height:12px;border-radius:6px;background:var(--surface);overflow:hidden}
+.bar>div{height:100%;width:0;background:var(--accent);border-radius:6px;transition:width .3s}
+.num{font-size:18px;font-weight:800;font-variant-numeric:tabular-nums}
+.small{font-size:14px;color:var(--muted)}
+.logs{border-top:1px solid var(--border);padding-top:12px;display:flex;flex-direction:column;gap:10px}
+.logs-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.logs-toggle{background:none;border:0;padding:6px 0;color:var(--muted);font-size:14px;font-weight:600;cursor:pointer}
+.logs-copy{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:6px 12px;color:var(--text);
+  font-size:14px;font-weight:600;cursor:pointer}
+pre{margin:0;max-height:220px;overflow:auto;padding:12px 14px;border-radius:10px;background:var(--log);color:var(--log-text);
+  font:12.5px/1.55 ui-monospace,'SF Mono',Consolas,'Cascadia Mono',monospace;white-space:pre-wrap}
+.demo{position:fixed;left:8px;bottom:8px;font-size:12px;color:var(--muted);background:var(--surface);border:1px solid var(--border);
+  border-radius:8px;padding:6px 8px;display:flex;gap:6px;flex-wrap:wrap;max-width:calc(100% - 16px)}
+.demo a{color:var(--accent)}
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="head">
+    <h1>Blog olamundo.pl</h1>
+    <div class="head-right">
+      <span id="pill" class="pill off"><span class="dot"></span><span id="pill-text">WordPress wyłączony</span></span>
+      <a id="wpadmin" class="link" href="http://localhost:8000/wp-admin/" target="_blank" rel="noopener" hidden>Otwórz wp-admin</a>
+    </div>
+  </div>
+
+  <div class="warnbar">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+    <span>Przed wyłączeniem komputera kliknij „Zakończ pracę”</span>
+  </div>
+
+  <div id="msg" class="msg info" role="status" hidden>
+    <div class="t" id="msg-t"></div>
+    <div class="x" id="msg-x" hidden></div>
+    <a id="msg-a" href="#" target="_blank" rel="noopener" hidden></a>
+  </div>
+
+  <section id="v-off" class="offview" hidden>
+    <p>WordPress jest wyłączony. Kliknij, żeby pobrać ostatni zapis z chmury i zacząć pisać.</p>
+    <button type="button" class="btn primary big" data-action="start">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>Zacznij pracę</button>
+  </section>
+
+  <section id="v-busy" class="busy" role="status" aria-live="polite" hidden>
+    <div class="busy-title"><span class="spin" aria-hidden="true"></span><span id="busy-t"></span></div>
+    <div id="busy-pct" class="bar-row" hidden>
+      <div class="bar" id="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Postęp"><div id="bar-fill"></div></div>
+      <span class="num" id="pct-l">0%</span>
+    </div>
+    <div id="busy-count" hidden>
+      <div class="num" id="count-l"></div>
+    </div>
+    <div class="small" id="busy-sub" hidden></div>
+    <div class="small" id="busy-note" hidden></div>
+  </section>
+
+  <section id="v-work" class="work" hidden>
+    <button type="button" class="btn primary" data-action="publish">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg>Wyślij na olamundo.pl</button>
+    <div class="pair">
+      <button type="button" class="btn" data-action="save">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18v-7m0 0-3 3m3-3 3 3M7 19a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 9.5a4.5 4.5 0 0 1-1 9.5"/></svg>Zapisz teraz</button>
+      <button type="button" class="btn" data-action="preview">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg>Pokaż, jak będzie wyglądać</button>
+    </div>
+    <div class="sep"></div>
+    <button type="button" class="btn end" data-action="end">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0"/></svg>Zakończ pracę</button>
+    <div class="hint">Zapisze pracę w chmurze i wyłączy WordPressa.</div>
+  </section>
+
+  <div class="logs">
+    <div class="logs-head">
+      <button type="button" class="logs-toggle" id="logs-toggle" aria-expanded="false" aria-controls="log">Pokaż logi ▾</button>
+      <button type="button" class="logs-copy" id="logs-copy" hidden>Kopiuj logi</button>
+    </div>
+    <pre id="log" hidden></pre>
+  </div>
+</main>
+
+<div id="demo" class="demo" hidden></div>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const TOKEN = document.querySelector('meta[name="olamundo-token"]').content;
+
+// The page shows one state object (the same shape as GET /api/state):
+//   wp:       "off" | "starting" | "running" | "stopping"
+//   busy:     null or the running action ("start", "save", "preview", "publish", "end")
+//   progress: {kind: "pct"|"count"|"spin", value, title, sub?, note?} while busy
+//   result:   null or {kind: "ok"|"warn"|"err", title, text?, url?, urlLabel?} of the last action
+let current = {wp: 'off', busy: null, progress: null, result: null};
+let logLines = [];
+let logsOpen = false;
+let shownResult = null; // the error the logs were last auto-opened for (JSON)
+
+function show(el, on) { el.hidden = !on; }
+
+function render(s) {
+  current = s;
+  const busy = !!s.busy;
+  const running = s.wp === 'running';
+
+  // Status pill.
+  const pill = $('pill');
+  let cls = 'off', text = 'WordPress wyłączony';
+  if (s.wp === 'starting') { cls = 'busy'; text = 'Uruchamiam…'; }
+  else if (s.wp === 'stopping') { cls = 'busy'; text = 'Zatrzymuję…'; }
+  else if (running) { cls = 'on'; text = 'WordPress działa'; }
+  pill.className = 'pill ' + cls;
+  $('pill-text').textContent = text;
+  show($('wpadmin'), running);
+
+  // Which block: only what makes sense now.
+  show($('v-busy'), busy);
+  show($('v-off'), !busy && !running);
+  show($('v-work'), !busy && running);
+
+  if (busy) renderProgress(s.progress || {kind: 'spin', title: 'Pracuję…'});
+
+  // Message: the last result, or a hint while working.
+  let m = null;
+  if (!busy && s.result) m = s.result;
+  else if (!busy && running) m = {kind: 'info', title: 'WordPress działa', text: 'Pisz w wp-admin. Co jakiś czas kliknij „Zapisz teraz”.'};
+  renderMsg(m);
+
+  // A failed action opens the logs once, so they're ready to copy.
+  const key = s.result ? JSON.stringify(s.result) : null;
+  if (s.result && s.result.kind === 'err' && shownResult !== key) {
+    shownResult = key;
+    setLogs(true);
+  }
+}
+
+function renderProgress(p) {
+  $('busy-t').textContent = p.title || '';
+  const pct = p.kind === 'pct';
+  show($('busy-pct'), pct);
+  if (pct) {
+    const v = Math.max(0, Math.min(100, Math.round(p.value || 0)));
+    $('bar-fill').style.width = v + '%';
+    $('bar').setAttribute('aria-valuenow', String(v));
+    $('pct-l').textContent = v + '%';
+  }
+  show($('busy-count'), p.kind === 'count');
+  if (p.kind === 'count') $('count-l').textContent = 'Pobrano ' + (p.value || 0) + ' ' + pages(p.value || 0);
+  $('busy-sub').textContent = p.sub || '';
+  show($('busy-sub'), !!p.sub);
+  $('busy-note').textContent = p.note || 'Przyciski wrócą, gdy skończę.';
+  show($('busy-note'), true);
+}
+
+// Polish plural: 1 stronę, 2–4 strony, 5+ stron (12–14 stron).
+function pages(n) {
+  if (n === 1) return 'stronę';
+  const d = n % 10, t = n % 100;
+  return d >= 2 && d <= 4 && (t < 12 || t > 14) ? 'strony' : 'stron';
+}
+
+function renderMsg(m) {
+  const box = $('msg');
+  show(box, !!m);
+  if (!m) return;
+  box.className = 'msg ' + m.kind;
+  box.setAttribute('role', m.kind === 'err' ? 'alert' : 'status');
+  $('msg-t').textContent = m.title;
+  $('msg-x').textContent = m.text || '';
+  show($('msg-x'), !!m.text);
+  const a = $('msg-a');
+  show(a, !!m.url);
+  if (m.url) { a.href = m.url; a.textContent = m.urlLabel || 'Otwórz ↗'; }
+}
+
+// Logs.
+function setLogs(open) {
+  logsOpen = open;
+  $('logs-toggle').textContent = open ? 'Ukryj logi ▴' : 'Pokaż logi ▾';
+  $('logs-toggle').setAttribute('aria-expanded', String(open));
+  show($('log'), open);
+  show($('logs-copy'), open);
+  if (open) drawLog();
+}
+function drawLog() {
+  const pre = $('log');
+  const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
+  pre.textContent = logLines.length ? logLines.join('\n') : '(na razie pusto)';
+  if (atBottom) pre.scrollTop = pre.scrollHeight;
+}
+function addLog(line) {
+  logLines.push(line);
+  if (logLines.length > 500) logLines = logLines.slice(-500);
+  if (logsOpen) drawLog();
+}
+$('logs-toggle').addEventListener('click', () => setLogs(!logsOpen));
+$('logs-copy').addEventListener('click', async () => {
+  const text = logLines.join('\n');
+  const btn = $('logs-copy');
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch (_) {
+    // Fallback for browsers that refuse the clipboard API on this page.
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { ok = document.execCommand('copy'); } catch (_) {}
+    ta.remove();
+  }
+  btn.textContent = ok ? 'Skopiowano ✓' : 'Nie udało się skopiować';
+  setTimeout(() => { btn.textContent = 'Kopiuj logi'; }, 2000);
+});
+
+// Buttons.
+document.querySelectorAll('[data-action]').forEach((b) =>
+  b.addEventListener('click', () => runAction(b.dataset.action)));
+
+async function runAction(name) {
+  if (current.busy) return;
+  if (DEMO) return demoAction(name);
+  try {
+    const r = await fetch('/api/action/' + name, {method: 'POST', headers: {'X-Olamundo-Token': TOKEN}});
+    if (r.status === 202) return; // progress arrives over /api/events
+    let msg = 'Panel odmówił (' + r.status + ').';
+    try { const j = await r.json(); if (j.error) msg = j.error; } catch (_) {}
+    render({...current, result: {kind: 'err', title: 'Coś poszło nie tak', text: msg}});
+  } catch (e) {
+    render({...current, result: {kind: 'err', title: 'Brak połączenia z panelem', text: 'Czy program panelu działa? ' + e}});
+  }
+}
+
+// Live updates: every (re)connect replays the log so far, then the state;
+// after that each new log line and every state change.
+function connect() {
+  const es = new EventSource('/api/events');
+  let lost = null;
+  es.addEventListener('open', () => {
+    clearTimeout(lost);
+    logLines = [];
+    if (logsOpen) drawLog();
+  });
+  es.addEventListener('log', (e) => addLog(JSON.parse(e.data)));
+  es.addEventListener('state', (e) => render(JSON.parse(e.data)));
+  // The browser reconnects by itself; say so only if it takes a while.
+  es.addEventListener('error', () => {
+    clearTimeout(lost);
+    lost = setTimeout(() => render({wp: 'off', busy: null, progress: null,
+      result: {kind: 'err', title: 'Brak połączenia z panelem', text: 'Program panelu nie odpowiada. Jeśli to trwa, uruchom go ponownie.'}}), 3000);
+  });
+}
+
+// ---- Demo: ?demo=play (buttons simulate the actions) or ?demo=<state> ----
+const DEMO = new URLSearchParams(location.search).get('demo');
+const now = () => new Date().toTimeString().slice(0, 8);
+const RESULTS = {
+  started: {kind: 'ok', title: 'WordPress działa', text: 'Pisz w wp-admin. Co jakiś czas kliknij „Zapisz teraz”.', url: 'http://localhost:8000/wp-admin/', urlLabel: 'Otwórz wp-admin ↗'},
+  saved: {kind: 'ok', title: 'Zapisano w chmurze', text: 'Możesz pisać dalej.'},
+  preview: {kind: 'ok', title: 'Podgląd gotowy', text: 'Tak będzie wyglądać strona po wysłaniu.', url: 'http://localhost:8081/', urlLabel: 'Otwórz podgląd ↗'},
+  ok: {kind: 'ok', title: 'Gotowe! Strona jest już na olamundo.pl', text: 'Możesz pisać dalej albo zakończyć pracę.', url: 'https://olamundo.pl/', urlLabel: 'Otwórz olamundo.pl ↗'},
+  warn: {kind: 'warn', title: 'Wysłane, ale 2 linki prowadzą donikąd', text: 'Strona jest na olamundo.pl. Linki są wypisane w logach; popraw je w WordPressie przy okazji.', url: 'https://olamundo.pl/', urlLabel: 'Otwórz olamundo.pl ↗'},
+  err: {kind: 'err', title: 'Coś poszło nie tak', text: 'Strona nie została wysłana, ale Twoja praca jest zapisana w chmurze. Kliknij „Kopiuj logi” i wyślij je administratorowi.'},
+};
+const STATES = {
+  off: {wp: 'off', busy: null},
+  start: {wp: 'starting', busy: 'start', progress: {kind: 'pct', value: 64, title: 'Pobieram ostatni zapis z chmury…', note: 'Potem otworzę wp-admin w nowej karcie.'}},
+  work: {wp: 'running', busy: null},
+  publish: {wp: 'running', busy: 'publish', progress: {kind: 'count', value: 312, title: 'Robię kopię strony…', sub: '✓ Zapisano w chmurze   ● Kopia strony   ○ Publikacja'}},
+  ok: {wp: 'running', busy: null, result: RESULTS.ok},
+  warn: {wp: 'running', busy: null, result: RESULTS.warn},
+  err: {wp: 'running', busy: null, result: RESULTS.err},
+};
+const DEMO_LOG = ['Zapisuję bazę danych…', 'Wysyłam zapis do chmury… OK', 'Robię kopię strony…', 'Pobrano 288 stron',
+  'BŁĄD: /2025/03/przykladowy-wpis/ – HTTP 500', 'Kopia przerwana.', 'Nic nie zostało opublikowane.'];
+
+function demoBar() {
+  const bar = $('demo');
+  bar.hidden = false;
+  bar.append('Demo:');
+  for (const k of ['play', ...Object.keys(STATES)]) {
+    const a = document.createElement('a');
+    a.href = '?demo=' + k; a.textContent = k;
+    if (k === DEMO) a.style.fontWeight = '800';
+    bar.append(' ', a);
+  }
+}
+
+function demoState(name) {
+  return {progress: null, result: null, ...STATES[name]};
+}
+
+let demoPublishes = 0;
+// Simulates an action: a few progress updates, then a result.
+function demoAction(name) {
+  const steps = {
+    start: [['starting', 'pct', 'Włączam Dockera…', 0], ['starting', 'pct', 'Pobieram ostatni zapis z chmury…', 35],
+      ['starting', 'pct', 'Pobieram ostatni zapis z chmury…', 80], ['starting', 'spin', 'Uruchamiam WordPressa…']],
+    save: [['running', 'spin', 'Zapisuję w chmurze…']],
+    preview: [['running', 'count', 'Robię kopię strony…', 120], ['running', 'count', 'Robię kopię strony…', 412], ['running', 'spin', 'Uruchamiam podgląd…']],
+    publish: [['running', 'spin', 'Zapisuję w chmurze…', 0, '● Zapisano w chmurze   ○ Kopia strony   ○ Publikacja'],
+      ['running', 'count', 'Robię kopię strony…', 150, '✓ Zapisano w chmurze   ● Kopia strony   ○ Publikacja'],
+      ['running', 'count', 'Robię kopię strony…', 412, '✓ Zapisano w chmurze   ● Kopia strony   ○ Publikacja'],
+      ['running', 'spin', 'Publikuję…', 0, '✓ Zapisano w chmurze   ✓ Kopia strony   ● Publikacja']],
+    end: [['stopping', 'spin', 'Zapisuję w chmurze…'], ['stopping', 'spin', 'Wyłączam WordPressa i Dockera…']],
+  }[name];
+  const done = {
+    start: {wp: 'running', result: RESULTS.started},
+    save: {wp: 'running', result: RESULTS.saved},
+    preview: {wp: 'running', result: RESULTS.preview},
+    // Publishing cycles through success, warning and failure.
+    publish: {wp: 'running', result: [RESULTS.ok, RESULTS.warn, RESULTS.err][demoPublishes++ % 3]},
+    end: {wp: 'off', result: null},
+  }[name];
+  let i = 0;
+  const tick = () => {
+    if (i < steps.length) {
+      const [wp, kind, title, value, sub] = steps[i++];
+      addLog(now() + '  ' + title + (kind === 'count' ? ' ' + value : ''));
+      render({wp, busy: name, result: null, progress: {kind, title, value, sub}});
+      setTimeout(tick, 1200);
+    } else {
+      if (done.result && done.result.kind === 'err') DEMO_LOG.forEach((l) => addLog(now() + '  ' + l));
+      else addLog(now() + '  Gotowe.');
+      render({busy: null, progress: null, ...done});
+    }
+  };
+  tick();
+}
+
+if (DEMO) {
+  demoBar();
+  if (STATES[DEMO]) {
+    DEMO_LOG.forEach((l) => addLog('10:42:03  ' + l));
+    render(demoState(DEMO));
+  } else {
+    render(demoState('off'));
+  }
+} else {
+  connect();
+}
+</script>
+</body>
+</html>
