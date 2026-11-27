@@ -56,6 +56,8 @@ func (a *panelActions) do(name string) error {
 		return a.save()
 	case "preview":
 		return a.preview()
+	case "end":
+		return a.end()
 	}
 	return errUnknown
 }
@@ -181,6 +183,40 @@ func (a *panelActions) save() error {
 		}
 		return &result{Kind: "err", Title: "Nie udało się zapisać w chmurze",
 			Text: "Twoja praca jest dalej w lokalnym WordPressie, nic nie przepadło. " + tryAgain}
+	})
+}
+
+// end: "Zakończ pracę" = make stop answering "t": snapshot, then stop the
+// stack; a failed snapshot stops nothing. Docker is stopped too, but only
+// when this panel started it.
+func (a *panelActions) end() error {
+	steps := []step{
+		saveStep,
+		{title: "Wyłączam WordPressa…", args: compose("stop")},
+	}
+	stopDocker := a.engineStarted.Load()
+	if stopDocker {
+		steps = append(steps, step{title: "Wyłączam Dockera…", fn: func(ctx context.Context, line func(string)) error {
+			if err := a.stopEngine(ctx, line); err != nil {
+				return err
+			}
+			a.engineStarted.Store(false)
+			return nil
+		}})
+	}
+	return a.startAction("end", steps, func(err error, failed int) *result {
+		switch {
+		case err == nil:
+			return &result{Kind: "ok", Title: "Praca zapisana, WordPress wyłączony", Text: "Możesz wyłączyć komputer."}
+		case failed == 0:
+			return &result{Kind: "err", Title: "Nie udało się zapisać w chmurze",
+				Text: "Nic nie zostało wyłączone, Twoja praca jest dalej w lokalnym WordPressie. " + tryAgain}
+		case failed == 1:
+			return &result{Kind: "err", Title: "Zapisano w chmurze, ale nie udało się wyłączyć WordPressa", Text: tryAgain}
+		default:
+			return &result{Kind: "warn", Title: "Praca zapisana, WordPress wyłączony",
+				Text: "Tylko Docker nie dał się wyłączyć; nic złego się nie stanie. Możesz wyłączyć komputer."}
+		}
 	})
 }
 

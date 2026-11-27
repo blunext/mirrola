@@ -130,3 +130,38 @@ func TestPreviewCrawlFails(t *testing.T) {
 		t.Fatalf("ran %v, result %+v", f.ran, s.Result)
 	}
 }
+
+func TestEnd(t *testing.T) {
+	// Docker was already running: it is left alone.
+	f := &fakeExec{}
+	a := testActions(f, nil)
+	if err := a.do("end"); err != nil {
+		t.Fatal(err)
+	}
+	s := waitIdle(t, a.run)
+	if cmds(f) != "compose run --rm -T --build tools snapshot\ncompose stop" || s.Result.Kind != "ok" {
+		t.Fatalf("ran:\n%s\nresult %+v", cmds(f), s.Result)
+	}
+
+	// The panel started Docker: it stops it again.
+	f = &fakeExec{}
+	a = testActions(f, nil)
+	stopped := 0
+	a.stopEngine = func(context.Context, func(string)) error { stopped++; return nil }
+	a.engineStarted.Store(true)
+	a.do("end") //nolint:errcheck
+	if s := waitIdle(t, a.run); stopped != 1 || a.engineStarted.Load() || s.Result.Kind != "ok" {
+		t.Fatalf("stopped %d, engineStarted %v, result %+v", stopped, a.engineStarted.Load(), s.Result)
+	}
+
+	// The snapshot fails: nothing is stopped.
+	f = &fakeExec{fail: "compose"}
+	a = testActions(f, nil)
+	a.engineStarted.Store(true)
+	stopped = 0
+	a.stopEngine = func(context.Context, func(string)) error { stopped++; return nil }
+	a.do("end") //nolint:errcheck
+	if s := waitIdle(t, a.run); len(f.ran) != 1 || stopped != 0 || s.Result.Title != "Nie udało się zapisać w chmurze" {
+		t.Fatalf("ran %v, stopped %d, result %+v", f.ran, stopped, s.Result)
+	}
+}
