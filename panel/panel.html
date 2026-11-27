@@ -265,10 +265,15 @@ function drawLog() {
   pre.textContent = logLines.length ? logLines.join('\n') : '(na razie pusto)';
   if (atBottom) pre.scrollTop = pre.scrollHeight;
 }
+// A crawl sends thousands of lines: redraw at most once per frame.
+let drawPending = false;
 function addLog(line) {
   logLines.push(line);
   if (logLines.length > 500) logLines = logLines.slice(-500);
-  if (logsOpen) drawLog();
+  if (logsOpen && !drawPending) {
+    drawPending = true;
+    requestAnimationFrame(() => { drawPending = false; drawLog(); });
+  }
 }
 $('logs-toggle').addEventListener('click', () => setLogs(!logsOpen));
 $('logs-copy').addEventListener('click', async () => {

@@ -2,7 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"os/exec"
+	"strings"
 	"sync/atomic"
+	"time"
 )
 
 // The panel's actions: the same docker compose commands as the Makefile
@@ -27,10 +32,18 @@ type panelActions struct {
 	// startEngine and stopEngine (engine.go); tests replace them.
 	startEngine func(context.Context, func(string)) (bool, error)
 	stopEngine  func(context.Context, func(string)) error
+	// background starts a long-running docker command (the preview server)
+	// and waitURL waits until a page answers; tests replace them.
+	background func(dir string, args []string) error
+	waitURL    func(ctx context.Context, url string) error
+	// previewOn: the preview server may be running; the next action stops
+	// it first (a crawl must never run under it).
+	previewOn atomic.Bool
 }
 
 func newActions(run *runner) *panelActions {
-	return &panelActions{run: run, startEngine: startEngine, stopEngine: stopEngine}
+	return &panelActions{run: run, startEngine: startEngine, stopEngine: stopEngine,
+		background: dockerBackground, waitURL: waitURL}
 }
 
 // do starts the named action; errBusy while another one runs, errUnknown
@@ -41,8 +54,112 @@ func (a *panelActions) do(name string) error {
 		return a.start()
 	case "save":
 		return a.save()
+	case "preview":
+		return a.preview()
 	}
 	return errUnknown
+}
+
+// startAction runs steps as action name, with the preview server stopped
+// first when it may be running. failed in finish counts only the action's
+// own steps.
+func (a *panelActions) startAction(name string, steps []step, finish func(err error, failed int) *result) error {
+	if !a.previewOn.Load() {
+		return a.run.start(name, steps, finish)
+	}
+	all := append([]step{{title: "Zamykam podgląd…", fn: a.stopPreview}}, steps...)
+	return a.run.start(name, all, func(err error, failed int) *result {
+		if failed == 0 {
+			return &result{Kind: "err", Title: "Nie udało się zamknąć podglądu", Text: tryAgain}
+		}
+		if failed > 0 {
+			failed--
+		}
+		return finish(err, failed)
+	})
+}
+
+// previewName is the preview server's container (docker rm -f stops it).
+const previewName = "olamundo-preview"
+
+// stopPreview removes the preview server's container; one that isn't there
+// is fine.
+func (a *panelActions) stopPreview(ctx context.Context, line func(string)) error {
+	var out []string
+	err := a.run.exec(ctx, a.run.dir, []string{"rm", "-f", previewName}, func(l string) { out = append(out, l) })
+	if err != nil && !strings.Contains(strings.Join(out, "\n"), "No such container") {
+		for _, l := range out {
+			line(l)
+		}
+		return err
+	}
+	a.previewOn.Store(false)
+	return nil
+}
+
+// crawlStep is make crawl (the script empties the site repo, crawls the
+// local WordPress into it and leaves the marker make publish requires).
+var crawlStep = step{title: "Robię kopię strony…", args: compose("run", "--rm", "-T", "--build", "tools", "crawl")}
+
+// preview: "Pokaż, jak będzie wyglądać" = make crawl, then make serve in the
+// background; the result links to it.
+func (a *panelActions) preview() error {
+	steps := []step{
+		crawlStep,
+		{title: "Uruchamiam podgląd…", fn: func(ctx context.Context, line func(string)) error {
+			// A preview left over from an earlier panel run (or a crash).
+			if err := a.stopPreview(ctx, line); err != nil {
+				return err
+			}
+			if err := a.background(a.run.dir, compose("run", "--rm", "-T", "--name", previewName,
+				"-p", "127.0.0.1:8081:8081", "tools", "serve")); err != nil {
+				return err
+			}
+			a.previewOn.Store(true)
+			return a.waitURL(ctx, previewURL)
+		}},
+	}
+	return a.startAction("preview", steps, func(err error, failed int) *result {
+		if err == nil {
+			return &result{Kind: "ok", Title: "Podgląd gotowy", Text: "Tak będzie wyglądać strona po wysłaniu.",
+				URL: previewURL, URLLabel: "Otwórz podgląd ↗"}
+		}
+		title := "Nie udało się zrobić kopii strony"
+		if failed == 1 {
+			title = "Nie udało się uruchomić podglądu"
+		}
+		return &result{Kind: "err", Title: title, Text: "Nic nie zostało wysłane na olamundo.pl. " + tryAgain}
+	})
+}
+
+// dockerBackground starts docker and doesn't wait for it (its output is
+// dropped: the preview server logs every request).
+func dockerBackground(dir string, args []string) error {
+	cmd := exec.Command("docker", args...)
+	cmd.Dir = dir
+	hideWindow(cmd)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go cmd.Wait() //nolint:errcheck // only reaps the process
+	return nil
+}
+
+// waitURL waits up to 30 s for url to answer.
+func waitURL(ctx context.Context, url string) error {
+	client := &http.Client{Timeout: 2 * time.Second}
+	for range 30 {
+		if resp, err := client.Get(url); err == nil {
+			resp.Body.Close()
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+	return errors.New("podgląd nie odpowiada na " + url)
 }
 
 type unknownAction struct{}
@@ -58,7 +175,7 @@ const tryAgain = "Spróbuj jeszcze raz. Jeśli znowu się nie uda, kliknij „Ko
 
 // save: "Zapisz teraz" = make snapshot; WordPress keeps running.
 func (a *panelActions) save() error {
-	return a.run.start("save", []step{saveStep}, func(err error, _ int) *result {
+	return a.startAction("save", []step{saveStep}, func(err error, _ int) *result {
 		if err == nil {
 			return &result{Kind: "ok", Title: "Zapisano w chmurze", Text: "Możesz pisać dalej."}
 		}
@@ -81,7 +198,7 @@ func (a *panelActions) start() error {
 		{title: "Pobieram ostatni zapis z chmury…", args: compose("run", "--rm", "-T", "--build", "tools-restore", "start")},
 		{title: "Uruchamiam WordPressa…", args: compose("up", "-d", "--wait", "wordpress")},
 	}
-	return a.run.start("start", steps, func(err error, failed int) *result {
+	return a.startAction("start", steps, func(err error, failed int) *result {
 		if err == nil {
 			return &result{Kind: "ok", Title: "WordPress działa",
 				Text: "Pisz w wp-admin. Co jakiś czas kliknij „Zapisz teraz”.", URL: wpAdmin, URLLabel: "Otwórz wp-admin ↗"}

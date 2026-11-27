@@ -43,7 +43,7 @@ type runner struct {
 	progress *progress
 	result   *result
 	log      []string
-	subs     map[chan event]struct{}
+	subs     map[*sub]struct{}
 	wp       string // last known WordPress state, see probeWP
 }
 
@@ -54,7 +54,7 @@ type event struct {
 }
 
 func newRunner(dir string, ex execFunc) *runner {
-	return &runner{dir: dir, exec: ex, subs: map[chan event]struct{}{}, wp: "off"}
+	return &runner{dir: dir, exec: ex, subs: map[*sub]struct{}{}, wp: "off"}
 }
 
 // start runs steps in the background, one after another, stopping at the
@@ -113,7 +113,14 @@ func (r *runner) addLog(line string) {
 		r.log = r.log[len(r.log)-maxLog:]
 	}
 	r.mu.Unlock()
-	r.send(event{"log", line})
+	r.mu.Lock()
+	for sb := range r.subs {
+		select {
+		case sb.logs <- line:
+		default: // the page can't keep up: it loses this line (a reload replays the log)
+		}
+	}
+	r.mu.Unlock()
 }
 
 // setWP records the WordPress state (from probeWP) and tells the page when
@@ -146,32 +153,36 @@ func (r *runner) state() state {
 	return s
 }
 
-func (r *runner) broadcastState() { r.send(event{"state", r.state()}) }
+// sub is one connected page. Log lines may be dropped when it can't keep up;
+// a state change never is: wake only says "the state changed", and the page
+// is then sent the current state (several changes collapse into one).
+type sub struct {
+	logs chan string
+	wake chan struct{}
+}
 
-// send never blocks: a page that doesn't keep up loses events (it gets the
-// full state with the next one anyway).
-func (r *runner) send(e event) {
+// broadcastState never blocks: a wake already pending covers this change too.
+func (r *runner) broadcastState() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for ch := range r.subs {
+	for sb := range r.subs {
 		select {
-		case ch <- e:
+		case sb.wake <- struct{}{}:
 		default:
 		}
 	}
 }
 
-// subscribe returns a channel of events, starting with the current state and
-// the log so far; cancel stops it.
-func (r *runner) subscribe() (ch chan event, history []string, cancel func()) {
-	ch = make(chan event, 256)
+// subscribe registers a page and returns the log so far; cancel removes it.
+func (r *runner) subscribe() (sb *sub, history []string, cancel func()) {
+	sb = &sub{logs: make(chan string, 1024), wake: make(chan struct{}, 1)}
 	r.mu.Lock()
-	r.subs[ch] = struct{}{}
+	r.subs[sb] = struct{}{}
 	history = append([]string(nil), r.log...)
 	r.mu.Unlock()
-	return ch, history, func() {
+	return sb, history, func() {
 		r.mu.Lock()
-		delete(r.subs, ch)
+		delete(r.subs, sb)
 		r.mu.Unlock()
 	}
 }

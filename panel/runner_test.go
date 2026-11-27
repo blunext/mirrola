@@ -171,3 +171,23 @@ func TestScanLines(t *testing.T) {
 		t.Fatalf("lines = %q", got)
 	}
 }
+
+// A page that doesn't read while thousands of lines arrive (a crawl) still
+// gets the state change that follows them.
+func TestStateIsNeverDropped(t *testing.T) {
+	r := newRunner(".", nil)
+	sb, _, cancel := r.subscribe()
+	defer cancel()
+	for i := 0; i < 5000; i++ {
+		r.addLog("[INFO] Saved page")
+	}
+	r.setWP("running")
+	select {
+	case <-sb.wake:
+	default:
+		t.Fatal("state change lost behind the log lines")
+	}
+	if r.state().WP != "running" {
+		t.Fatal("state not updated")
+	}
+}

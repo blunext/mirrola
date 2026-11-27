@@ -124,7 +124,7 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "brak strumienia", http.StatusInternalServerError)
 		return
 	}
-	ch, history, cancel := s.run.subscribe()
+	sb, history, cancel := s.run.subscribe()
 	defer cancel()
 	w.Header().Set("Content-Type", "text/event-stream")
 	for _, l := range history {
@@ -138,8 +138,20 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
-		case e := <-ch:
-			writeEvent(w, e)
+		case l := <-sb.logs:
+			// Whatever else is queued goes in the same write.
+			writeEvent(w, event{"log", l})
+			for more := true; more; {
+				select {
+				case l = <-sb.logs:
+					writeEvent(w, event{"log", l})
+				default:
+					more = false
+				}
+			}
+			fl.Flush()
+		case <-sb.wake:
+			writeEvent(w, event{"state", s.run.state()})
 			fl.Flush()
 		case <-ping.C:
 			fmt.Fprint(w, ": ping\n\n")

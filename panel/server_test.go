@@ -55,7 +55,7 @@ func TestGuard(t *testing.T) {
 		{"action wrong token", "POST", "/api/action/start", "127.0.0.1:8090", map[string]string{"X-Olamundo-Token": "nope"}, 403},
 		{"action foreign origin", "POST", "/api/action/start", "127.0.0.1:8090",
 			map[string]string{"X-Olamundo-Token": "tok123", "Origin": "https://evil.example"}, 403},
-		{"action ok (not implemented yet)", "POST", "/api/action/preview", "127.0.0.1:8090", good, http.StatusNotImplemented},
+		{"action ok (not implemented yet)", "POST", "/api/action/publish", "127.0.0.1:8090", good, http.StatusNotImplemented},
 		{"action ok without origin", "POST", "/api/action/end", "127.0.0.1:8090", map[string]string{"X-Olamundo-Token": "tok123"}, http.StatusNotImplemented},
 		{"unknown action", "POST", "/api/action/rm", "127.0.0.1:8090", good, 404},
 		{"unknown path", "GET", "/etc/passwd", "127.0.0.1:8090", nil, 404},
