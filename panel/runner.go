@@ -32,6 +32,12 @@ type step struct {
 	fn func(ctx context.Context, line func(string)) error
 	// watch, when set, also sees every output line (e.g. to count dead links).
 	watch func(string)
+	// meter, when set, reads progress from an output line: kind "pct" or
+	// "count" and its value; hide drops the line from the log (restic's
+	// status lines, one a second).
+	meter func(line string) (kind string, value int, hide, ok bool)
+	// sub is shown under the title, e.g. "✓ Zapisano w chmurze  ● Kopia strony  ○ Publikacja".
+	sub string
 }
 
 // execFunc runs one command and hands every output line (stdout and stderr)
@@ -86,11 +92,21 @@ func (r *runner) start(name string, steps []step, finish func(err error, failed 
 		var err error
 		failed := -1
 		for i, s := range steps {
-			r.setProgress(&progress{Kind: "spin", Title: s.title})
+			r.setProgress(&progress{Kind: "spin", Title: s.title, Sub: s.sub})
 			r.addLog("== " + s.title)
-			line := r.addLog
-			if s.watch != nil {
-				line = func(l string) { s.watch(l); r.addLog(l) }
+			line := func(l string) {
+				if s.watch != nil {
+					s.watch(l)
+				}
+				if s.meter != nil {
+					if kind, v, hide, ok := s.meter(l); ok {
+						r.setMeter(kind, v)
+						if hide {
+							return
+						}
+					}
+				}
+				r.addLog(l)
 			}
 			if s.fn != nil {
 				err = s.fn(context.Background(), line)
@@ -122,6 +138,20 @@ func (r *runner) start(name string, steps []step, finish func(err error, failed 
 func (r *runner) setProgress(p *progress) {
 	r.mu.Lock()
 	r.progress = p
+	r.mu.Unlock()
+	r.broadcastState()
+}
+
+// setMeter updates the running step's progress (the title stays).
+func (r *runner) setMeter(kind string, v int) {
+	r.mu.Lock()
+	if r.progress == nil {
+		r.mu.Unlock()
+		return
+	}
+	p := *r.progress
+	p.Kind, p.Value = kind, v
+	r.progress = &p
 	r.mu.Unlock()
 	r.broadcastState()
 }

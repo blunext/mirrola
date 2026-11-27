@@ -126,6 +126,59 @@ func (a *panelActions) stopPreview(ctx context.Context, line func(string)) error
 
 func tools(cmd string) []string { return compose("run", "--rm", "-T", "--build", "tools", cmd) }
 
+// resticProgress: restic prints its progress without a terminal too when
+// RESTIC_PROGRESS_FPS is set ("[0:03] 51.00%  51 files/dirs …").
+func withResticProgress(args []string) []string {
+	// compose run -e NAME=value goes before the service name.
+	out := append([]string(nil), args[:3]...) // compose run --rm
+	out = append(out, "-e", "RESTIC_PROGRESS_FPS=1")
+	return append(out, args[3:]...)
+}
+
+var resticPctRe = regexp.MustCompile(`^\[\d+:\d+(?::\d+)?\] +(\d+(?:\.\d+)?)%`)
+
+// resticMeter turns restic's status lines into a percentage; they don't go
+// to the log (one a second).
+func resticMeter(l string) (string, int, bool, bool) {
+	if m := resticPctRe.FindStringSubmatch(l); m != nil {
+		f, _ := strconv.ParseFloat(m[1], 64)
+		return "pct", int(f), true, true
+	}
+	// Status lines without a percentage (backup while scanning).
+	if strings.HasPrefix(l, "[") && strings.Contains(l, " files ") && strings.Contains(l, "errors") {
+		return "spin", 0, true, true
+	}
+	return "", 0, false, false
+}
+
+// pageMeter counts the pages the crawler saved.
+func pageMeter() func(string) (string, int, bool, bool) {
+	n := 0
+	return func(l string) (string, int, bool, bool) {
+		if strings.HasPrefix(l, "[INFO] Saved page:") {
+			n++
+			return "count", n, false, true
+		}
+		return "", 0, false, false
+	}
+}
+
+// phases marks where a multi-part action is: done ✓, now ●, later ○.
+func phases(now int, done, todo []string) string {
+	parts := make([]string, len(todo))
+	for i := range todo {
+		switch {
+		case i < now:
+			parts[i] = "✓ " + done[i]
+		case i == now:
+			parts[i] = "● " + todo[i]
+		default:
+			parts[i] = "○ " + todo[i]
+		}
+	}
+	return strings.Join(parts, "   ")
+}
+
 // The crawler's summaries (crawler.go) that turn a success into a warning.
 var (
 	deadLinksRe  = regexp.MustCompile(`^\[WARN\] (\d+) link\(s\) skipped`)
@@ -138,7 +191,7 @@ type crawlWatch struct{ dead, collisions int }
 // crawlStep is make crawl (the script empties the site repo, crawls the
 // local WordPress into it and leaves the marker make publish requires).
 func crawlStep(w *crawlWatch) step {
-	return step{title: "Robię kopię strony…", args: tools("crawl"), watch: func(l string) {
+	return step{title: "Robię kopię strony…", args: tools("crawl"), meter: pageMeter(), watch: func(l string) {
 		if m := deadLinksRe.FindStringSubmatch(l); m != nil {
 			w.dead, _ = strconv.Atoi(m[1])
 		}
@@ -167,9 +220,9 @@ func (w *crawlWatch) warnings() []string {
 // failure there means the work IS saved, only old snapshots weren't pruned
 // (e.g. a stale lock), so the step succeeds and *pruneFailed is set.
 func (a *panelActions) saveStep(pruneFailed *bool) step {
-	return step{title: "Zapisuję w chmurze…", fn: func(ctx context.Context, line func(string)) error {
+	return step{title: "Zapisuję w chmurze…", meter: resticMeter, fn: func(ctx context.Context, line func(string)) error {
 		retention := false
-		err := a.run.exec(ctx, a.run.dir, tools("snapshot"), func(l string) {
+		err := a.run.exec(ctx, a.run.dir, withResticProgress(tools("snapshot")), func(l string) {
 			if strings.HasPrefix(l, "== Retencja") {
 				retention = true
 			}
@@ -337,6 +390,16 @@ func (a *panelActions) publish() error {
 			push = push || strings.HasPrefix(l, "Wypuszczam na")
 		}},
 	)
+	// Where publishing is, under the title: saved, copy, publication.
+	done := []string{"Zapisano w chmurze", "Kopia strony", "Opublikowano"}
+	todo := []string{"Zapis w chmurze", "Kopia strony", "Publikacja"}
+	for i := range steps {
+		phase := map[string]int{"Zamykam podgląd…": 0, "Zapisuję w chmurze…": 0, "Robię kopię strony…": 1}[steps[i].title]
+		if steps[i].title == "Wysyłam podgląd…" || steps[i].title == "Publikuję na olamundo.pl…" {
+			phase = 2
+		}
+		steps[i].sub = phases(phase, done, todo)
+	}
 	return a.run.start("publish", steps, func(err error, failed int) *result {
 		if err != nil {
 			text := map[string]string{
@@ -428,7 +491,8 @@ func (a *panelActions) start() error {
 	steps = append(steps, a.previewStep()...)
 	steps = append(steps,
 		step{title: "Zatrzymuję WordPressa…", args: compose("stop", "wordpress")},
-		step{title: "Pobieram ostatni zapis z chmury…", args: compose("run", "--rm", "-T", "--build", "tools-restore", "start")},
+		step{title: "Pobieram ostatni zapis z chmury…", meter: resticMeter,
+			args: withResticProgress(compose("run", "--rm", "-T", "--build", "tools-restore", "start"))},
 		// The healthcheck answers within seconds; 5 minutes covers a slow first start.
 		step{title: "Uruchamiam WordPressa…", args: compose("up", "-d", "--wait", "--wait-timeout", "300", "wordpress")},
 	)

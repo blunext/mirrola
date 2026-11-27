@@ -218,7 +218,7 @@ function renderProgress(p) {
     $('pct-l').textContent = v + '%';
   }
   show($('busy-count'), p.kind === 'count');
-  if (p.kind === 'count') $('count-l').textContent = 'Pobrano ' + (p.value || 0) + ' ' + pages(p.value || 0);
+  if (p.kind === 'count') $('count-l').textContent = 'Przetworzono ' + (p.value || 0) + ' ' + pages(p.value || 0);
   $('busy-sub').textContent = p.sub || '';
   show($('busy-sub'), !!p.sub);
   $('busy-note').textContent = p.note || 'Przyciski wrócą, gdy skończę.';
@@ -360,7 +360,7 @@ const STATES = {
   warn: {wp: 'running', busy: null, result: RESULTS.warn},
   err: {wp: 'running', busy: null, result: RESULTS.err},
 };
-const DEMO_LOG = ['Zapisuję bazę danych…', 'Wysyłam zapis do chmury… OK', 'Robię kopię strony…', 'Pobrano 288 stron',
+const DEMO_LOG = ['Zapisuję bazę danych…', 'Wysyłam zapis do chmury… OK', 'Robię kopię strony…', 'Przetworzono 288 stron',
   'BŁĄD: /2025/03/przykladowy-wpis/ – HTTP 500', 'Kopia przerwana.', 'Nic nie zostało opublikowane.'];
 
 function demoBar() {

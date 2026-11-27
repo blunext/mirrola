@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // testActions: actions on a fake Docker, WordPress running, engine up.
@@ -65,7 +67,7 @@ func TestStartRunsMakeStartsCommands(t *testing.T) {
 	}
 	s := waitIdle(t, a.run)
 	want := "compose stop wordpress\n" +
-		"compose run --rm -T --build tools-restore start\n" +
+		"compose run --rm -e RESTIC_PROGRESS_FPS=1 -T --build tools-restore start\n" +
 		"compose up -d --wait --wait-timeout 300 wordpress"
 	if cmds(f) != want {
 		t.Fatalf("commands:\n%s\nwant:\n%s", cmds(f), want)
@@ -137,7 +139,7 @@ func TestSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := waitIdle(t, a.run)
-	if cmds(f) != "compose run --rm -T --build tools snapshot" || s.Result.Kind != "ok" {
+	if cmds(f) != "compose run --rm -e RESTIC_PROGRESS_FPS=1 -T --build tools snapshot" || s.Result.Kind != "ok" {
 		t.Fatalf("ran %v, result %+v", f.ran, s.Result)
 	}
 	f = &fakeExec{fail: "compose"}
@@ -156,7 +158,7 @@ func TestPruneFailureIsAWarning(t *testing.T) {
 	a.run.exec = failingExec(f, "tools snapshot", "== Retencja", "Fatal: unable to create lock")
 	a.do("end") //nolint:errcheck
 	s := waitIdle(t, a.run)
-	if cmds(f) != "compose run --rm -T --build tools snapshot\ncompose stop" || s.Result.Kind != "warn" ||
+	if cmds(f) != "compose run --rm -e RESTIC_PROGRESS_FPS=1 -T --build tools snapshot\ncompose stop" || s.Result.Kind != "warn" ||
 		!strings.Contains(s.Result.Text, "Stare zapisy") {
 		t.Fatalf("ran:\n%s\nresult %+v", cmds(f), s.Result)
 	}
@@ -179,14 +181,14 @@ func TestPreviewThenNextActionStopsIt(t *testing.T) {
 	f.ran = nil
 	a.do("save") //nolint:errcheck
 	s = waitIdle(t, a.run)
-	if cmds(f) != "rm -f olamundo-preview\ncompose run --rm -T --build tools snapshot" || s.Result.Kind != "ok" || a.previewOn.Load() {
+	if cmds(f) != "rm -f olamundo-preview\ncompose run --rm -e RESTIC_PROGRESS_FPS=1 -T --build tools snapshot" || s.Result.Kind != "ok" || a.previewOn.Load() {
 		t.Fatalf("after preview, save ran:\n%s\nresult %+v", cmds(f), s.Result)
 	}
 	// And only once.
 	f.ran = nil
 	a.do("save") //nolint:errcheck
 	waitIdle(t, a.run)
-	if cmds(f) != "compose run --rm -T --build tools snapshot" {
+	if cmds(f) != "compose run --rm -e RESTIC_PROGRESS_FPS=1 -T --build tools snapshot" {
 		t.Fatalf("second save ran:\n%s", cmds(f))
 	}
 }
@@ -248,7 +250,7 @@ func TestEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := waitIdle(t, a.run)
-	if cmds(f) != "compose run --rm -T --build tools snapshot\ncompose stop" || s.Result.Kind != "ok" {
+	if cmds(f) != "compose run --rm -e RESTIC_PROGRESS_FPS=1 -T --build tools snapshot\ncompose stop" || s.Result.Kind != "ok" {
 		t.Fatalf("ran:\n%s\nresult %+v", cmds(f), s.Result)
 	}
 
@@ -299,7 +301,7 @@ func TestPublish(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := waitIdle(t, a.run)
-	want := "compose run --rm -T --build tools snapshot\n" +
+	want := "compose run --rm -e RESTIC_PROGRESS_FPS=1 -T --build tools snapshot\n" +
 		"compose run --rm -T --build tools crawl\n" +
 		"compose run --rm -T --build tools publish\n" +
 		"compose run --rm -T --build tools release"
@@ -374,6 +376,77 @@ func TestPlural(t *testing.T) {
 	for n, want := range map[int]string{1: "link", 2: "linki", 4: "linki", 5: "linków", 12: "linków", 22: "linki", 25: "linków"} {
 		if got := plural(n, "link", "linki", "linków"); got != want {
 			t.Errorf("plural(%d) = %s, want %s", n, got, want)
+		}
+	}
+}
+
+func TestMeters(t *testing.T) {
+	for line, want := range map[string]string{
+		"[0:03] 51.00%  51 files/dirs 9.727 MiB, total 102 files/dirs 19.073 MiB": "pct 51 hide",
+		"[1:02:03] 7.5%  3 files": "pct 7 hide",
+		"[0:01] 100 files 19.073 MiB, total 100 files 19.073 MiB, 0 errors": "spin 0 hide",
+		"Summary: Restored 302 files/dirs (57.220 MiB) in 0:00":             "-",
+		"== Baza": "-",
+	} {
+		kind, v, hide, ok := resticMeter(line)
+		got := "-"
+		if ok {
+			got = kind + " " + strconv.Itoa(v)
+			if hide {
+				got += " hide"
+			}
+		}
+		if got != want {
+			t.Errorf("resticMeter(%q) = %s, want %s", line, got, want)
+		}
+	}
+	m := pageMeter()
+	m("[INFO] Saved page: http://localhost:8000/ -> index.html")
+	m("[INFO] Saved asset: x -> y")
+	if kind, v, hide, ok := m("[INFO] Saved page: http://localhost:8000/a/ -> a/index.html"); kind != "count" || v != 2 || hide || !ok {
+		t.Errorf("pageMeter: %s %d %v %v", kind, v, hide, ok)
+	}
+}
+
+func TestPhases(t *testing.T) {
+	done := []string{"Zapisano w chmurze", "Kopia strony", "Opublikowano"}
+	todo := []string{"Zapis w chmurze", "Kopia strony", "Publikacja"}
+	if got := phases(1, done, todo); got != "✓ Zapisano w chmurze   ● Kopia strony   ○ Publikacja" {
+		t.Errorf("phases(1) = %q", got)
+	}
+}
+
+// The page sees the progress while a step runs: restic's percentage
+// (without its status lines in the log) and the crawler's page count.
+func TestProgressReachesState(t *testing.T) {
+	gate := make(chan struct{})
+	seen := make(chan *progress, 10)
+	r := newRunner(".", func(_ context.Context, _ string, _ []string, line func(string)) error {
+		line("[0:03] 51.00%  51 files/dirs")
+		<-gate
+		return nil
+	})
+	r.start("start", []step{{title: "Pobieram…", meter: resticMeter, args: []string{"x"}}}, finishWith) //nolint:errcheck
+	for i := 0; i < 200; i++ {
+		if p := r.state().Progress; p != nil && p.Kind == "pct" {
+			seen <- p
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	close(gate)
+	waitIdle(t, r)
+	select {
+	case p := <-seen:
+		if p.Value != 51 || p.Title != "Pobieram…" {
+			t.Fatalf("progress %+v", p)
+		}
+	default:
+		t.Fatal("no percentage reached the state")
+	}
+	for _, l := range r.log {
+		if strings.Contains(l, "51.00%") {
+			t.Fatalf("status line in the log: %q", l)
 		}
 	}
 }
