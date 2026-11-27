@@ -58,3 +58,21 @@ func TestStartFailures(t *testing.T) {
 		t.Fatalf("ran %v, result %+v", f.ran, s.Result)
 	}
 }
+
+func TestSave(t *testing.T) {
+	f := &fakeExec{}
+	a := testActions(f, nil)
+	if err := a.do("save"); err != nil {
+		t.Fatal(err)
+	}
+	s := waitIdle(t, a.run)
+	if len(f.ran) != 1 || strings.Join(f.ran[0], " ") != "compose run --rm -T --build tools snapshot" || s.Result.Kind != "ok" {
+		t.Fatalf("ran %v, result %+v", f.ran, s.Result)
+	}
+	f = &fakeExec{fail: "compose"}
+	a = testActions(f, nil)
+	a.do("save") //nolint:errcheck
+	if s := waitIdle(t, a.run); s.Result.Kind != "err" {
+		t.Fatalf("failed save: result %+v", s.Result)
+	}
+}

@@ -39,6 +39,8 @@ func (a *panelActions) do(name string) error {
 	switch name {
 	case "start":
 		return a.start()
+	case "save":
+		return a.save()
 	}
 	return errUnknown
 }
@@ -48,6 +50,22 @@ type unknownAction struct{}
 func (unknownAction) Error() string { return "Ta akcja jeszcze nie działa (panel w budowie)." }
 
 var errUnknown error = unknownAction{}
+
+// saveStep is make snapshot (also part of publishing and ending the work).
+var saveStep = step{title: "Zapisuję w chmurze…", args: compose("run", "--rm", "-T", "--build", "tools", "snapshot")}
+
+const tryAgain = "Spróbuj jeszcze raz. Jeśli znowu się nie uda, kliknij „Kopiuj logi” i wyślij je administratorowi."
+
+// save: "Zapisz teraz" = make snapshot; WordPress keeps running.
+func (a *panelActions) save() error {
+	return a.run.start("save", []step{saveStep}, func(err error, _ int) *result {
+		if err == nil {
+			return &result{Kind: "ok", Title: "Zapisano w chmurze", Text: "Możesz pisać dalej."}
+		}
+		return &result{Kind: "err", Title: "Nie udało się zapisać w chmurze",
+			Text: "Twoja praca jest dalej w lokalnym WordPressie, nic nie przepadło. " + tryAgain}
+	})
+}
 
 // start: "Zacznij pracę" = make start, with Docker started first if needed.
 func (a *panelActions) start() error {
@@ -68,7 +86,7 @@ func (a *panelActions) start() error {
 			return &result{Kind: "ok", Title: "WordPress działa",
 				Text: "Pisz w wp-admin. Co jakiś czas kliknij „Zapisz teraz”.", URL: wpAdmin, URLLabel: "Otwórz wp-admin ↗"}
 		}
-		text := "Spróbuj jeszcze raz. Jeśli znowu się nie uda, kliknij „Kopiuj logi” i wyślij je administratorowi."
+		text := tryAgain
 		title := "Nie udało się zacząć pracy"
 		switch failed {
 		case 0:
