@@ -43,6 +43,45 @@ make release    # olamundo.pl
 
 Po każdej zmianie wtyczek, WordPressa albo PHP: `make check` (raport w `.check/report.txt`).
 
+## Panel (przyciski zamiast poleceń)
+
+Strona w przeglądarce, http://127.0.0.1:8090, z przyciskami: Zacznij pracę, Zapisz teraz,
+Pokaż, jak będzie wyglądać, Wyślij na olamundo.pl, Zakończ pracę. Każdy robi to samo co
+polecenia `make` wyżej. „Wyślij” robi zapis, crawl, publish i release naraz, bez oglądania
+podglądu na Pages. Program `panel/` buduje się w Dockerze, na komputerze, na którym ma działać
+(w katalogu głównym repo). Plik ląduje w katalogu głównym repo (nie trafia do gita).
+
+Mac (Apple Silicon; Intel: `GOARCH=amd64`):
+```bash
+docker run --rm -v "$PWD":/src -w /src -e GOOS=darwin -e GOARCH=arm64 golang:1.27 \
+  go build -buildvcs=false -o olamundo-panel ./panel
+./olamundo-panel          # albo bez budowania, z zainstalowanym Go: go run ./panel
+```
+
+Windows (PowerShell; program bez okna konsoli):
+```powershell
+docker run --rm -v "${PWD}:/src" -w /src -e GOOS=windows -e GOARCH=amd64 golang:1.27 `
+  go build -buildvcs=false -ldflags "-H=windowsgui" -o olamundo-panel.exe ./panel
+```
+
+Potem obraz Go nie jest potrzebny: `docker rmi golang:1.27`. Po zmianie panelu w repo
+(`git pull`) zbuduj go od nowa.
+
+Na Windowsie:
+- **Autostart:** Win+R → `shell:startup` → nowy skrót do `olamundo-panel.exe` z dopiskiem
+  ` -open=false` w polu „Element docelowy”. Panel startuje przy logowaniu bez otwierania
+  przeglądarki.
+- **Skrót na pulpicie** do `olamundo-panel.exe`, bez dopisków, np. „Blog olamundo”. Kiedy
+  panel już działa, skrót tylko otwiera jego stronę.
+- **Docker Desktop:** w ustawieniach (General) wyłącz start przy logowaniu i otwieranie
+  pulpitu Dockera przy starcie. Panel sam włącza Dockera przy „Zacznij pracę” i wyłącza go
+  przy „Zakończ pracę” (tylko jeśli sam go włączył). Pierwsze uruchomienie Docker Desktop
+  (warunki, logowanie) przejdź ręcznie.
+
+Panel robi naraz tylko jedną rzecz. Kroki mają limity czasu, np. pobieranie z chmury
+15 min, kopia strony 12 min: zawieszony krok zostaje przerwany z komunikatem.
+„Kopiuj logi” kopiuje cały log ostatniej akcji (do wysłania właścicielowi).
+
 ## WP-CLI
 
 ```bash

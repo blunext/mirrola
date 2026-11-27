@@ -80,6 +80,8 @@ fabric.properties
 
 # Build output
 /mirrola
+/olamundo-panel
+/olamundo-panel.exe
 
 # make check output
 /.check/
