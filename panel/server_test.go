@@ -75,6 +75,7 @@ func TestActionAccepted(t *testing.T) {
 	} {
 		f := &fakeExec{}
 		run := newRunner(".", f.run)
+		run.wp = "running"
 		s := newServer(testPort, "tok123", run)
 		if got := do(t, s, "POST", "/api/action/save", "127.0.0.1:8090", hdr).Code; got != http.StatusAccepted {
 			t.Fatalf("headers %v: %d, want 202", hdr, got)

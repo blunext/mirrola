@@ -14,8 +14,12 @@ import (
 )
 
 // maxLog is how many log lines the panel keeps (and replays to a page that
-// connects later).
-const maxLog = 500
+// connects later); maxActionLog caps the full log of the last action, which
+// "Kopiuj logi" copies (a crawl prints a line per file).
+const (
+	maxLog       = 500
+	maxActionLog = 50000
+)
 
 var errBusy = errors.New("busy")
 
@@ -39,12 +43,16 @@ type execFunc func(ctx context.Context, dir string, args []string, line func(str
 type runner struct {
 	dir  string
 	exec execFunc
+	// probe, when set, reads the WordPress state right after each action,
+	// so the page never shows the buttons of the state before it.
+	probe func(context.Context) string
 
 	mu       sync.Mutex
 	busy     string
 	progress *progress
 	result   *result
 	log      []string
+	full     []string // the whole log of the last (or running) action
 	subs     map[*sub]struct{}
 	wp       string // last known WordPress state, see probeWP
 }
@@ -56,7 +64,7 @@ type event struct {
 }
 
 func newRunner(dir string, ex execFunc) *runner {
-	return &runner{dir: dir, exec: ex, subs: map[*sub]struct{}{}, wp: "off"}
+	return &runner{dir: dir, exec: ex, subs: map[*sub]struct{}{}, wp: "unknown"}
 }
 
 // start runs steps in the background, one after another, stopping at the
@@ -69,7 +77,7 @@ func (r *runner) start(name string, steps []step, finish func(err error, failed 
 		r.mu.Unlock()
 		return errBusy
 	}
-	r.busy, r.result = name, nil
+	r.busy, r.result, r.full = name, nil, nil
 	r.progress = &progress{Kind: "spin", Title: steps[0].title}
 	r.mu.Unlock()
 	r.broadcastState()
@@ -96,8 +104,15 @@ func (r *runner) start(name string, steps []step, finish func(err error, failed 
 			}
 		}
 		res := finish(err, failed)
+		wp := ""
+		if r.probe != nil {
+			wp = r.probe(context.Background())
+		}
 		r.mu.Lock()
 		r.busy, r.progress, r.result = "", nil, res
+		if wp != "" {
+			r.wp = wp
+		}
 		r.mu.Unlock()
 		r.broadcastState()
 	}()
@@ -118,8 +133,9 @@ func (r *runner) addLog(line string) {
 	if len(r.log) > maxLog {
 		r.log = r.log[len(r.log)-maxLog:]
 	}
-	r.mu.Unlock()
-	r.mu.Lock()
+	if r.busy != "" && len(r.full) < maxActionLog {
+		r.full = append(r.full, line)
+	}
 	for sb := range r.subs {
 		select {
 		case sb.logs <- line:
@@ -139,6 +155,24 @@ func (r *runner) setWP(wp string) {
 	if changed {
 		r.broadcastState()
 	}
+}
+
+// wpState is the last known WordPress state, as probed.
+func (r *runner) wpState() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.wp
+}
+
+// actionLog is the whole log of the last action (or the recent log when no
+// action ran yet).
+func (r *runner) actionLog() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.full != nil {
+		return append([]string(nil), r.full...)
+	}
+	return append([]string(nil), r.log...)
 }
 
 func (r *runner) state() state {

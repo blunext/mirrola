@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -47,6 +48,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /{$}", s.handlePage)
 	mux.HandleFunc("GET /api/state", s.handleState)
 	mux.HandleFunc("GET /api/events", s.handleEvents)
+	mux.HandleFunc("GET /api/log", s.handleLog)
 	mux.HandleFunc("POST /api/action/{name}", s.handleAction)
 	return s.guard(mux)
 }
@@ -73,6 +75,7 @@ func (s *server) guard(next http.Handler) http.Handler {
 			}
 		}
 		h := w.Header()
+		h.Set("X-Olamundo-Panel", "1") // a second start recognises a running panel by it
 		h.Set("Cache-Control", "no-store")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
@@ -166,6 +169,13 @@ func writeEvent(w io.Writer, e event) {
 	fmt.Fprintf(w, "event: %s\ndata: %s\n\n", e.kind, b)
 }
 
+// handleLog is the whole log of the last action, for "Kopiuj logi" (the
+// page itself keeps only the last lines).
+func (s *server) handleLog(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	io.WriteString(w, strings.Join(s.run.actionLog(), "\n")) //nolint:errcheck
+}
+
 func (s *server) handleAction(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if !actions[name] {
@@ -183,8 +193,10 @@ func (s *server) handleAction(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusAccepted, map[string]string{})
 	case errors.Is(err, errBusy):
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "Poczekaj, aż skończy się poprzednia akcja."})
+	case errors.As(err, new(stateError)):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 	case errors.Is(err, errUnknown):
-		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": err.Error()})
+		http.NotFound(w, r)
 	default:
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}

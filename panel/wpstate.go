@@ -7,19 +7,29 @@ import (
 	"time"
 )
 
-// probeWP asks Docker whether the wordpress container runs: "running" or
-// "off" (also when Docker itself isn't running). While an action runs, the
-// page shows "starting"/"stopping" from the action instead.
+// probeWP asks Docker whether the wordpress container runs: "running",
+// "off" (stopped, never created, or Docker itself not running), or
+// "unknown" when Docker runs but doesn't answer clearly (an error, a
+// timeout). The page offers "Zacznij pracę" only for "off": starting
+// restores the last snapshot over the local WordPress.
 func probeWP(ctx context.Context) string {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	tctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "docker", "inspect", "-f", "{{.State.Running}}", "wordpress")
+	cmd := exec.CommandContext(tctx, "docker", "inspect", "-f", "{{.State.Running}}", "wordpress")
 	hideWindow(cmd)
-	out, err := cmd.Output()
-	if err == nil && strings.TrimSpace(string(out)) == "true" {
+	out, err := cmd.CombinedOutput()
+	text := strings.TrimSpace(string(out))
+	switch {
+	case err == nil && text == "true":
 		return "running"
+	case err == nil && text == "false":
+		return "off"
+	case strings.Contains(text, "No such object") || strings.Contains(text, "No such container"):
+		return "off"
+	case !engineUp(ctx):
+		return "off"
 	}
-	return "off"
+	return "unknown"
 }
 
 // watchWP keeps the runner's WordPress state current (WordPress can also be

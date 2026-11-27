@@ -175,7 +175,8 @@ function render(s) {
   // Status pill.
   const pill = $('pill');
   let cls = 'off', text = 'WordPress wyłączony';
-  if (s.wp === 'starting') { cls = 'busy'; text = 'Uruchamiam…'; }
+  if (s.wp === 'unknown') { cls = 'busy'; text = 'Sprawdzam…'; }
+  else if (s.wp === 'starting') { cls = 'busy'; text = 'Uruchamiam…'; }
   else if (s.wp === 'stopping') { cls = 'busy'; text = 'Zatrzymuję…'; }
   else if (running) { cls = 'on'; text = 'WordPress działa'; }
   pill.className = 'pill ' + cls;
@@ -184,7 +185,9 @@ function render(s) {
 
   // Which block: only what makes sense now.
   show($('v-busy'), busy);
-  show($('v-off'), !busy && !running);
+  // "Zacznij pracę" restores the last snapshot over the local WordPress:
+  // offered only when WordPress is known to be off.
+  show($('v-off'), !busy && s.wp === 'off');
   show($('v-work'), !busy && running);
 
   if (busy) renderProgress(s.progress || {kind: 'spin', title: 'Pracuję…'});
@@ -193,6 +196,7 @@ function render(s) {
   let m = null;
   if (!busy && s.result) m = s.result;
   else if (!busy && running) m = {kind: 'info', title: 'WordPress działa', text: 'Pisz w wp-admin. Co jakiś czas kliknij „Zapisz teraz”.'};
+  else if (!busy && s.wp === 'unknown') m = {kind: 'info', title: 'Sprawdzam, czy WordPress działa…', text: 'Docker odpowiada powoli. Przyciski pojawią się, gdy będzie wiadomo.'};
   renderMsg(m);
 
   // A failed action opens the logs once, so they're ready to copy.
@@ -277,7 +281,12 @@ function addLog(line) {
 }
 $('logs-toggle').addEventListener('click', () => setLogs(!logsOpen));
 $('logs-copy').addEventListener('click', async () => {
-  const text = logLines.join('\n');
+  // The program keeps the whole log of the last action; the page only the
+  // last lines.
+  let text = logLines.join('\n');
+  if (!DEMO) {
+    try { const r = await fetch('/api/log'); if (r.ok) text = await r.text(); } catch (_) {}
+  }
   const btn = $('logs-copy');
   let ok = false;
   try { await navigator.clipboard.writeText(text); ok = true; } catch (_) {
@@ -325,7 +334,7 @@ function connect() {
   // The browser reconnects by itself; say so only if it takes a while.
   es.addEventListener('error', () => {
     clearTimeout(lost);
-    lost = setTimeout(() => render({wp: 'off', busy: null, progress: null,
+    lost = setTimeout(() => render({wp: 'unknown', busy: null, progress: null,
       result: {kind: 'err', title: 'Brak połączenia z panelem', text: 'Program panelu nie odpowiada. Jeśli to trwa, uruchom go ponownie.'}}), 3000);
   });
 }
@@ -337,12 +346,13 @@ const RESULTS = {
   started: {kind: 'ok', title: 'WordPress działa', text: 'Pisz w wp-admin. Co jakiś czas kliknij „Zapisz teraz”.', url: 'http://localhost:8000/wp-admin/', urlLabel: 'Otwórz wp-admin ↗'},
   saved: {kind: 'ok', title: 'Zapisano w chmurze', text: 'Możesz pisać dalej.'},
   preview: {kind: 'ok', title: 'Podgląd gotowy', text: 'Tak będzie wyglądać strona po wysłaniu.', url: 'http://localhost:8081/', urlLabel: 'Otwórz podgląd ↗'},
-  ok: {kind: 'ok', title: 'Gotowe! Strona jest już na olamundo.pl', text: 'Możesz pisać dalej albo zakończyć pracę.', url: 'https://olamundo.pl/', urlLabel: 'Otwórz olamundo.pl ↗'},
-  warn: {kind: 'warn', title: 'Wysłane, ale 2 linki prowadzą donikąd', text: 'Strona jest na olamundo.pl. Linki są wypisane w logach; popraw je w WordPressie przy okazji.', url: 'https://olamundo.pl/', urlLabel: 'Otwórz olamundo.pl ↗'},
+  ok: {kind: 'ok', title: 'Gotowe! Wysłane na olamundo.pl', text: 'Strona zaktualizuje się w ciągu minuty, dwóch. Możesz pisać dalej albo zakończyć pracę.', url: 'https://olamundo.pl/', urlLabel: 'Otwórz olamundo.pl ↗'},
+  warn: {kind: 'warn', title: 'Gotowe! Wysłane na olamundo.pl', text: 'Strona zaktualizuje się w ciągu minuty, dwóch. Uwaga: 2 linki prowadzą donikąd (lista w logach); popraw je przy okazji w WordPressie.', url: 'https://olamundo.pl/', urlLabel: 'Otwórz olamundo.pl ↗'},
   err: {kind: 'err', title: 'Coś poszło nie tak', text: 'Strona nie została wysłana, ale Twoja praca jest zapisana w chmurze. Kliknij „Kopiuj logi” i wyślij je administratorowi.'},
 };
 const STATES = {
   off: {wp: 'off', busy: null},
+  unknown: {wp: 'unknown', busy: null},
   start: {wp: 'starting', busy: 'start', progress: {kind: 'pct', value: 64, title: 'Pobieram ostatni zapis z chmury…'}},
   work: {wp: 'running', busy: null},
   publish: {wp: 'running', busy: 'publish', progress: {kind: 'count', value: 312, title: 'Robię kopię strony…', sub: '✓ Zapisano w chmurze   ● Kopia strony   ○ Publikacja'}},

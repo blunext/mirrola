@@ -152,7 +152,7 @@ func TestEventsReplayLogAndState(t *testing.T) {
 			got = append(got, l)
 		}
 	}
-	want := []string{"event: log", "earlier line", "event: state", `"wp":"off"`}
+	want := []string{"event: log", "earlier line", "event: state", `"wp":"unknown"`}
 	for i, w := range want {
 		if i >= len(got) || !strings.Contains(got[i], w) {
 			t.Fatalf("events = %q, want lines containing %q", got, want)
@@ -189,5 +189,36 @@ func TestStateIsNeverDropped(t *testing.T) {
 	}
 	if r.state().WP != "running" {
 		t.Fatal("state not updated")
+	}
+}
+
+// Right after an action, the state is probed again: the page must not show
+// the buttons of the state before it (a second "Zacznij pracę").
+func TestStateProbedAfterAction(t *testing.T) {
+	f := &fakeExec{}
+	r := newRunner(".", f.run)
+	r.wp = "off"
+	r.probe = func(context.Context) string { return "running" }
+	r.start("start", threeSteps, finishWith) //nolint:errcheck
+	if s := waitIdle(t, r); s.WP != "running" {
+		t.Fatalf("after the action wp = %s", s.WP)
+	}
+}
+
+// "Kopiuj logi" gets the whole last action, not just the last 500 lines.
+func TestActionLogIsWhole(t *testing.T) {
+	r := newRunner(".", func(_ context.Context, _ string, _ []string, line func(string)) error {
+		for i := 0; i < 2000; i++ {
+			line("[INFO] Saved asset")
+		}
+		return nil
+	})
+	r.start("publish", threeSteps[:1], finishWith) //nolint:errcheck
+	waitIdle(t, r)
+	if got := len(r.actionLog()); got != 2001 { // the step title + 2000 lines
+		t.Fatalf("action log has %d lines", got)
+	}
+	if len(r.log) != maxLog {
+		t.Fatalf("recent log has %d lines", len(r.log))
 	}
 }
