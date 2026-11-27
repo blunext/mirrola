@@ -50,8 +50,62 @@ type panelActions struct {
 }
 
 func newActions(run *runner) *panelActions {
+	run.onTimeout = stopTools
 	return &panelActions{run: run, startEngine: startEngine, stopEngine: stopEngine, engineUp: engineUp,
 		background: dockerBackground, waitURL: waitURL, answers: answers}
+}
+
+// Limits for steps that may hang (restic waiting on the network or a lock,
+// git push over SSH): about three times what they take (a first start
+// downloads ~570 MB, a minute at 100 Mb/s; a crawl of the local WordPress
+// takes 3–4 minutes; only git uses the internet then).
+const (
+	limitRestore  = 15 * time.Minute
+	limitSnapshot = 15 * time.Minute
+	limitCrawl    = 12 * time.Minute
+	limitGit      = 5 * time.Minute
+	limitCompose  = 4 * time.Minute
+	limitShort    = time.Minute
+)
+
+// stopTools stops the blog's tools containers left running by a step that
+// timed out (killing docker compose run leaves its container running); the
+// preview server is not one of them.
+func stopTools(line func(string)) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	docker := func(args ...string) ([]byte, error) {
+		cmd := exec.CommandContext(ctx, "docker", args...)
+		hideWindow(cmd)
+		return cmd.Output()
+	}
+	out, err := docker("ps", "-q", "--filter", "label=com.docker.compose.project=wordpress",
+		"--filter", "label=com.docker.compose.oneoff=True")
+	if err != nil {
+		line("Nie mogę sprawdzić kontenerów narzędzi: " + err.Error())
+		return
+	}
+	for _, id := range strings.Fields(string(out)) {
+		name, _ := docker("inspect", "-f", "{{.Name}}", id)
+		if strings.Trim(strings.TrimSpace(string(name)), "/") == previewName {
+			continue
+		}
+		line("Zatrzymuję kontener " + id)
+		docker("rm", "-f", id) //nolint:errcheck
+	}
+}
+
+// timeoutText explains a timed-out step; restic may leave its lock in R2.
+func timeoutText(err error) string {
+	var te timeoutError
+	if !errors.As(err, &te) {
+		return ""
+	}
+	text := "Krok " + te.Error() + "."
+	if te.title == "Zapisuję w chmurze…" || te.title == "Pobieram ostatni zapis z chmury…" {
+		text += " Zapisy w chmurze mogą przez około pół godziny nie działać."
+	}
+	return text + " "
 }
 
 // stateError: the action makes no sense in the current WordPress state
@@ -98,7 +152,7 @@ func (a *panelActions) previewStep() []step {
 	if !a.previewOn.Load() {
 		return nil
 	}
-	return []step{{title: "Zamykam podgląd…", fn: a.stopPreview}}
+	return []step{{title: "Zamykam podgląd…", fn: a.stopPreview, timeout: limitShort}}
 }
 
 // previewName is the preview server's container (docker rm -f stops it).
@@ -191,7 +245,7 @@ type crawlWatch struct{ dead, collisions int }
 // crawlStep is make crawl (the script empties the site repo, crawls the
 // local WordPress into it and leaves the marker make publish requires).
 func crawlStep(w *crawlWatch) step {
-	return step{title: "Robię kopię strony…", args: tools("crawl"), meter: pageMeter(), watch: func(l string) {
+	return step{title: "Robię kopię strony…", args: tools("crawl"), meter: pageMeter(), timeout: limitCrawl, watch: func(l string) {
 		if m := deadLinksRe.FindStringSubmatch(l); m != nil {
 			w.dead, _ = strconv.Atoi(m[1])
 		}
@@ -220,7 +274,7 @@ func (w *crawlWatch) warnings() []string {
 // failure there means the work IS saved, only old snapshots weren't pruned
 // (e.g. a stale lock), so the step succeeds and *pruneFailed is set.
 func (a *panelActions) saveStep(pruneFailed *bool) step {
-	return step{title: "Zapisuję w chmurze…", meter: resticMeter, fn: func(ctx context.Context, line func(string)) error {
+	return step{title: "Zapisuję w chmurze…", meter: resticMeter, timeout: limitSnapshot, fn: func(ctx context.Context, line func(string)) error {
 		retention := false
 		err := a.run.exec(ctx, a.run.dir, withResticProgress(tools("snapshot")), func(l string) {
 			if strings.HasPrefix(l, "== Retencja") {
@@ -265,10 +319,10 @@ func (a *panelActions) save() error {
 			return res
 		}
 		if steps[failed].fn != nil && steps[failed].title == "Zamykam podgląd…" {
-			return &result{Kind: "err", Title: "Nie udało się zamknąć podglądu", Text: tryAgain}
+			return &result{Kind: "err", Title: "Nie udało się zamknąć podglądu", Text: timeoutText(err) + tryAgain}
 		}
 		return &result{Kind: "err", Title: "Nie udało się zapisać w chmurze",
-			Text: "Twoja praca jest dalej w lokalnym WordPressie, nic nie przepadło. " + tryAgain}
+			Text: timeoutText(err) + "Twoja praca jest dalej w lokalnym WordPressie, nic nie przepadło. " + tryAgain}
 	})
 }
 
@@ -276,7 +330,7 @@ func (a *panelActions) save() error {
 // background; the result links to it.
 func (a *panelActions) preview() error {
 	var w crawlWatch
-	steps := append(a.previewStep(), crawlStep(&w), step{title: "Uruchamiam podgląd…", fn: func(ctx context.Context, line func(string)) error {
+	steps := append(a.previewStep(), crawlStep(&w), step{title: "Uruchamiam podgląd…", timeout: limitShort, fn: func(ctx context.Context, line func(string)) error {
 		// A preview left over from an earlier panel run (or a crash).
 		if err := a.stopPreview(ctx, line); err != nil {
 			return err
@@ -302,7 +356,7 @@ func (a *panelActions) preview() error {
 			"Robię kopię strony…": "Nie udało się zrobić kopii strony",
 			"Uruchamiam podgląd…": "Nie udało się uruchomić podglądu",
 		}[steps[failed].title]
-		return &result{Kind: "err", Title: title, Text: "Nic nie zostało wysłane na olamundo.pl. " + tryAgain}
+		return &result{Kind: "err", Title: title, Text: timeoutText(err) + "Nic nie zostało wysłane na olamundo.pl. " + tryAgain}
 	})
 }
 
@@ -382,8 +436,8 @@ func (a *panelActions) publish() error {
 	steps := append(a.previewStep(),
 		a.saveStep(&pruneFailed),
 		crawlStep(&w),
-		step{title: "Wysyłam podgląd…", args: tools("publish")},
-		step{title: "Publikuję na olamundo.pl…", args: tools("release"), watch: func(l string) {
+		step{title: "Wysyłam podgląd…", args: tools("publish"), timeout: limitGit},
+		step{title: "Publikuję na olamundo.pl…", args: tools("release"), timeout: limitGit, watch: func(l string) {
 			unchanged = unchanged || strings.HasPrefix(l, "Nic do wypuszczenia")
 			// Printed right before the push to main: from here on the
 			// site may change even if the step then fails.
@@ -412,7 +466,7 @@ func (a *panelActions) publish() error {
 			if steps[failed].title == "Publikuję na olamundo.pl…" && push {
 				text = "Twoja praca jest zapisana w chmurze. Nie wiem na pewno, czy strona na olamundo.pl się zmieniła: zajrzyj na nią za kilka minut."
 			}
-			return &result{Kind: "err", Title: "Coś poszło nie tak", Text: text + " " + tryAgain}
+			return &result{Kind: "err", Title: "Coś poszło nie tak", Text: timeoutText(err) + text + " " + tryAgain}
 		}
 		res := &result{Kind: "ok", Title: "Gotowe! Wysłane na olamundo.pl",
 			Text: "Strona zaktualizuje się w ciągu minuty, dwóch. Możesz pisać dalej albo zakończyć pracę.",
@@ -446,10 +500,10 @@ func (a *panelActions) end() error {
 	var pruneFailed bool
 	steps := append(a.previewStep(),
 		a.saveStep(&pruneFailed),
-		step{title: "Wyłączam WordPressa…", args: compose("stop")},
+		step{title: "Wyłączam WordPressa…", args: compose("stop"), timeout: limitCompose},
 	)
 	if a.engineStarted.Load() {
-		steps = append(steps, step{title: "Wyłączam Dockera…", fn: func(ctx context.Context, line func(string)) error {
+		steps = append(steps, step{title: "Wyłączam Dockera…", timeout: limitCompose, fn: func(ctx context.Context, line func(string)) error {
 			if err := a.stopEngine(ctx, line); err != nil {
 				return err
 			}
@@ -467,11 +521,11 @@ func (a *panelActions) end() error {
 		}
 		switch steps[failed].title {
 		case "Zamykam podgląd…":
-			return &result{Kind: "err", Title: "Nie udało się zamknąć podglądu", Text: notStopped + tryAgain}
+			return &result{Kind: "err", Title: "Nie udało się zamknąć podglądu", Text: timeoutText(err) + notStopped + tryAgain}
 		case "Zapisuję w chmurze…":
-			return &result{Kind: "err", Title: "Nie udało się zapisać w chmurze", Text: notStopped + tryAgain}
+			return &result{Kind: "err", Title: "Nie udało się zapisać w chmurze", Text: timeoutText(err) + notStopped + tryAgain}
 		case "Wyłączam WordPressa…":
-			return &result{Kind: "err", Title: "Zapisano w chmurze, ale nie udało się wyłączyć WordPressa", Text: tryAgain}
+			return &result{Kind: "err", Title: "Zapisano w chmurze, ale nie udało się wyłączyć WordPressa", Text: timeoutText(err) + tryAgain}
 		}
 		return withWarnings(&result{Kind: "ok", Title: "Praca zapisana, WordPress wyłączony",
 			Text: "Możesz wyłączyć komputer."}, append(warnings, "Tylko Docker nie dał się wyłączyć; nic złego się nie stanie."))
@@ -481,7 +535,7 @@ func (a *panelActions) end() error {
 // start: "Zacznij pracę" = make start, with Docker started first if needed
 // (before closing a leftover preview: that needs Docker).
 func (a *panelActions) start() error {
-	steps := []step{{title: "Włączam Dockera…", fn: func(ctx context.Context, line func(string)) error {
+	steps := []step{{title: "Włączam Dockera…", timeout: limitCompose, fn: func(ctx context.Context, line func(string)) error {
 		started, err := a.startEngine(ctx, line)
 		if started {
 			a.engineStarted.Store(true)
@@ -490,11 +544,11 @@ func (a *panelActions) start() error {
 	}}}
 	steps = append(steps, a.previewStep()...)
 	steps = append(steps,
-		step{title: "Zatrzymuję WordPressa…", args: compose("stop", "wordpress")},
-		step{title: "Pobieram ostatni zapis z chmury…", meter: resticMeter,
+		step{title: "Zatrzymuję WordPressa…", args: compose("stop", "wordpress"), timeout: limitCompose},
+		step{title: "Pobieram ostatni zapis z chmury…", meter: resticMeter, timeout: limitRestore,
 			args: withResticProgress(compose("run", "--rm", "-T", "--build", "tools-restore", "start"))},
-		// The healthcheck answers within seconds; 5 minutes covers a slow first start.
-		step{title: "Uruchamiam WordPressa…", args: compose("up", "-d", "--wait", "--wait-timeout", "300", "wordpress")},
+		// The healthcheck answers within seconds; 3 minutes covers a slow first start.
+		step{title: "Uruchamiam WordPressa…", args: compose("up", "-d", "--wait", "--wait-timeout", "180", "wordpress"), timeout: limitCompose},
 	)
 	return a.run.start("start", steps, func(err error, failed int) *result {
 		if err == nil {
@@ -508,6 +562,6 @@ func (a *panelActions) start() error {
 		if title == "" {
 			title = "Nie udało się zacząć pracy"
 		}
-		return &result{Kind: "err", Title: title, Text: tryAgain}
+		return &result{Kind: "err", Title: title, Text: timeoutText(err) + tryAgain}
 	})
 }

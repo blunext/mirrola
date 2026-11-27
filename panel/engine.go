@@ -13,6 +13,7 @@ import (
 // and "Zakończ pracę" stops it again, but only when the panel started it
 // (other containers may need it otherwise).
 
+// Within the step limit (limitCompose).
 const engineWait = 3 * time.Minute
 
 // engineUp reports whether the Docker engine answers.

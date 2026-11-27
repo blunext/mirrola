@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -38,6 +39,24 @@ type step struct {
 	meter func(line string) (kind string, value int, hide, ok bool)
 	// sub is shown under the title, e.g. "✓ Zapisano w chmurze  ● Kopia strony  ○ Publikacja".
 	sub string
+	// timeout, when set, ends a step that hangs (the runner's onTimeout
+	// then stops its container: killing docker compose doesn't).
+	timeout time.Duration
+}
+
+// timeoutError: a step ran past its limit and was stopped.
+type timeoutError struct {
+	title string
+	limit time.Duration
+}
+
+func (e timeoutError) Error() string {
+	return fmt.Sprintf("„%s” trwało dłużej niż %s i zostało przerwane", strings.TrimSuffix(e.title, "…"), minutes(e.limit))
+}
+
+// minutes writes a limit the Polish way: "10 min", "7,5 min".
+func minutes(d time.Duration) string {
+	return strings.Replace(strconv.FormatFloat(d.Minutes(), 'f', -1, 64), ".", ",", 1) + " min"
 }
 
 // execFunc runs one command and hands every output line (stdout and stderr)
@@ -52,6 +71,8 @@ type runner struct {
 	// probe, when set, reads the WordPress state right after each action,
 	// so the page never shows the buttons of the state before it.
 	probe func(context.Context) string
+	// onTimeout, when set, cleans up after a step that ran past its limit.
+	onTimeout func(line func(string))
 
 	mu       sync.Mutex
 	busy     string
@@ -108,11 +129,22 @@ func (r *runner) start(name string, steps []step, finish func(err error, failed 
 				}
 				r.addLog(l)
 			}
-			if s.fn != nil {
-				err = s.fn(context.Background(), line)
-			} else {
-				err = r.exec(context.Background(), r.dir, s.args, line)
+			ctx, cancel := context.Background(), context.CancelFunc(func() {})
+			if s.timeout > 0 {
+				ctx, cancel = context.WithTimeout(ctx, s.timeout)
 			}
+			if s.fn != nil {
+				err = s.fn(ctx, line)
+			} else {
+				err = r.exec(ctx, r.dir, s.args, line)
+			}
+			if ctx.Err() == context.DeadlineExceeded {
+				err = timeoutError{s.title, s.timeout}
+				if r.onTimeout != nil {
+					r.onTimeout(r.addLog)
+				}
+			}
+			cancel()
 			if err != nil {
 				failed = i
 				r.addLog("BŁĄD: " + err.Error())
@@ -262,6 +294,8 @@ func (r *runner) subscribe() (sb *sub, history []string, cancel func()) {
 func dockerExec(ctx context.Context, dir string, args []string, line func(string)) error {
 	cmd := exec.CommandContext(ctx, "docker", args...)
 	cmd.Dir = dir
+	// After a kill (timeout), don't wait for the output forever.
+	cmd.WaitDelay = 10 * time.Second
 	hideWindow(cmd)
 	pr, pw := io.Pipe()
 	cmd.Stdout, cmd.Stderr = pw, pw

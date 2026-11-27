@@ -68,7 +68,7 @@ func TestStartRunsMakeStartsCommands(t *testing.T) {
 	s := waitIdle(t, a.run)
 	want := "compose stop wordpress\n" +
 		"compose run --rm -e RESTIC_PROGRESS_FPS=1 -T --build tools-restore start\n" +
-		"compose up -d --wait --wait-timeout 300 wordpress"
+		"compose up -d --wait --wait-timeout 180 wordpress"
 	if cmds(f) != want {
 		t.Fatalf("commands:\n%s\nwant:\n%s", cmds(f), want)
 	}
@@ -448,5 +448,37 @@ func TestProgressReachesState(t *testing.T) {
 		if strings.Contains(l, "51.00%") {
 			t.Fatalf("status line in the log: %q", l)
 		}
+	}
+}
+
+// A step past its limit is stopped, the tools containers are cleaned up,
+// and the message says what happened (restic may have left its lock).
+func TestStepTimeout(t *testing.T) {
+	f := &fakeExec{}
+	a := testActions(f, nil)
+	cleaned := 0
+	a.run.onTimeout = func(func(string)) { cleaned++ }
+	a.run.exec = func(ctx context.Context, _ string, _ []string, _ func(string)) error {
+		<-ctx.Done() // hangs until the limit
+		return ctx.Err()
+	}
+	var pruneFailed bool
+	save := a.saveStep(&pruneFailed)
+	save.timeout = 20 * time.Millisecond
+	a.run.start("save", []step{save}, func(err error, _ int) *result { //nolint:errcheck
+		return &result{Kind: "err", Title: "x", Text: timeoutText(err)}
+	})
+	s := waitIdle(t, a.run)
+	if cleaned != 1 || !strings.Contains(s.Result.Text, "trwało dłużej niż") || !strings.Contains(s.Result.Text, "pół godziny") {
+		t.Fatalf("cleaned %d, result %+v", cleaned, s.Result)
+	}
+}
+
+func TestMinutes(t *testing.T) {
+	if got := minutes(90 * time.Second); got != "1,5 min" {
+		t.Errorf("minutes(90s) = %q", got)
+	}
+	if got := minutes(limitRestore); got != "15 min" {
+		t.Errorf("minutes(limitRestore) = %q", got)
 	}
 }
