@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -27,10 +28,11 @@ type server struct {
 	token   string
 	page    []byte
 	run     *runner
+	acts    *panelActions
 }
 
 func newServer(port int, token string, run *runner) *server {
-	s := &server{hosts: map[string]bool{}, origins: map[string]bool{}, token: token, run: run}
+	s := &server{hosts: map[string]bool{}, origins: map[string]bool{}, token: token, run: run, acts: newActions(run)}
 	for _, h := range []string{"127.0.0.1", "localhost"} {
 		hp := fmt.Sprintf("%s:%d", h, port)
 		s.hosts[hp] = true
@@ -158,11 +160,22 @@ func (s *server) handleAction(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if s.run.state().Busy != nil {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "Poczekaj, aż skończy się poprzednia akcja."})
-		return
+	// Busy first, also for an action that doesn't exist yet; the runner
+	// checks again when it starts (two clicks at once).
+	err := errBusy
+	if s.run.state().Busy == nil {
+		err = s.acts.do(name)
 	}
-	writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "Ta akcja jeszcze nie działa (panel w budowie)."})
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusAccepted, map[string]string{})
+	case errors.Is(err, errBusy):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "Poczekaj, aż skończy się poprzednia akcja."})
+	case errors.Is(err, errUnknown):
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": err.Error()})
+	default:
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	}
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

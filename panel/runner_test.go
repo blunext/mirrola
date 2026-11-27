@@ -49,7 +49,7 @@ func waitIdle(t *testing.T, r *runner) state {
 	return state{}
 }
 
-var threeSteps = []step{{"Jeden…", []string{"a"}}, {"Dwa…", []string{"b"}}, {"Trzy…", []string{"c"}}}
+var threeSteps = []step{{title: "Jeden…", args: []string{"a"}}, {title: "Dwa…", args: []string{"b"}}, {title: "Trzy…", args: []string{"c"}}}
 
 func finishWith(err error, failed int) *result {
 	if err != nil {

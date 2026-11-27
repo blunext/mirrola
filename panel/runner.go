@@ -24,6 +24,8 @@ var errBusy = errors.New("busy")
 type step struct {
 	title string // shown while it runs, e.g. "Zapisuję w chmurze…"
 	args  []string
+	// fn, when set, runs instead of docker (e.g. starting the engine).
+	fn func(ctx context.Context, line func(string)) error
 }
 
 // execFunc runs one command and hands every output line (stdout and stderr)
@@ -76,7 +78,12 @@ func (r *runner) start(name string, steps []step, finish func(err error, failed 
 		for i, s := range steps {
 			r.setProgress(&progress{Kind: "spin", Title: s.title})
 			r.addLog("== " + s.title)
-			if err = r.exec(context.Background(), r.dir, s.args, r.addLog); err != nil {
+			if s.fn != nil {
+				err = s.fn(context.Background(), r.addLog)
+			} else {
+				err = r.exec(context.Background(), r.dir, s.args, r.addLog)
+			}
+			if err != nil {
 				failed = i
 				r.addLog("BŁĄD: " + err.Error())
 				break
