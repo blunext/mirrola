@@ -14,7 +14,7 @@ Mirrola turns a self-managed WordPress blog (`olamundo.pl`) into a static site. 
 - **Anything that deletes or may overwrite files runs in Docker, never on the host.** The make targets already do (tools container). For your own tests use throwaway containers (`golang:1.27`, or the `olamundo-tools` image) with copies, never the real volumes (`wp_files`, `site`, `db_data`), and put the test scenario in a script file. On the host, only `go build`, `go vet` and `make -n`. `~/priv/olamundo` is the old site repo checkout (no longer used; removed in the core's cleanup step).
 - **Commit only when the owner asks; never push.** Leave changes uncommitted and say so. In the site repo (`blunext/olamundo`, private; the `site` volume) a push to `development` deploys the preview (https://development.olamundo-3xg.pages.dev) and a push to `main` deploys olamundo.pl.
 - **The owner runs the commands, one step at a time.** Give the command for the current step and wait for the result; run things yourself only when the owner says so. Read-only inspection to answer a question is fine.
-- **Publishing stays manual:** `make crawl` → `make serve` (the owner checks locally) → `make publish` (preview) → the owner checks the preview → `make release` (olamundo.pl). Don't chain or automate these steps.
+- **Publishing stays manual:** `make crawl` → `make serve` (the owner checks locally) → `make publish` (preview) → the owner checks the preview → `make release` (olamundo.pl). Don't chain or automate these steps. The one deliberate exception is the authors' panel button "Wyślij na olamundo.pl" (owner's decision 2026-11-27, see "Authors' panel"); don't extend it to make or anything else.
 - **Proving a fix:** a test that fails on the old code (run it in a `git worktree` of `HEAD`) plus a full crawl of the local WordPress with the old and new binary (in a throwaway container, like `make check` does), comparing their output.
 - **The owner writes in Polish; reply in Polish.**
 
@@ -41,7 +41,7 @@ go build -o mirrola .                         # build crawler CLI
 go run . -url http://localhost:8000 -site-url https://olamundo.pl -dir ./static [-strict] [-delay 2] [-max-depth N] [-concurrency N]
 go run ./server -dir ./static [-port N]       # preview static output (default :8080) (dir → index.html, trailing-slash redirect)
 
-go run ./panel [-port 8090] [-open=false]     # the authors' panel on 127.0.0.1:8090 (buttons running the make steps; ?demo=play shows every state without Docker)
+go run ./panel [-port 8090] [-open=false]     # (or make panel) the authors' panel on 127.0.0.1:8090 (buttons running the make steps; ?demo=play shows every state without Docker)
 go test ./...                                 # tests live in crawler/, sitecheck/ and panel/ (panel tests use a fake docker; run them in golang:1.27)
 go test ./crawler -run TestCrawler_BasicFlow  # single test
 go test ./crawler -coverprofile=crawler/cover.out && go tool cover -html=crawler/cover.out

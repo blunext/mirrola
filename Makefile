@@ -30,6 +30,9 @@
 # Typical flow: make crawl -> make serve (check it locally) -> make publish
 #               -> check the preview -> make release
 #
+# The authors' panel (buttons for the steps above, http://127.0.0.1:8090):
+#   make panel                 # go run ./panel (needs Go; the second author builds it once, see wordpress/README.md)
+#
 # Snapshots:
 #   make snapshots             # list snapshots
 #   make snapshot-check        # verify the restic repository (READ_DATA=1: read every pack)
@@ -60,7 +63,7 @@ crawl check: export CONCURRENCY := $(CONCURRENCY)
 crawl: export STRICT := $(STRICT)
 check: export BASE := $(BASE)
 
-.PHONY: build test start stop snapshot snapshots snapshot-check snapshot-init \
+.PHONY: build test panel start stop snapshot snapshots snapshot-check snapshot-init \
 	crawl serve publish release check
 
 # Development of the crawler itself (needs Go on the host).
@@ -69,6 +72,10 @@ build:
 
 test:
 	go test ./...
+
+# The authors' panel from the current code (Ctrl-C stops it).
+panel:
+	go run ./panel
 
 # Every session starts from the latest snapshot: WordPress is stopped while
 # the tools container replaces its files (wp_files volume) and the DB, then
