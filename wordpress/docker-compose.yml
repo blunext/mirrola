@@ -50,7 +50,7 @@ services:
     environment: *wp-env
     volumes:
       # WordPress files live in a Docker volume, filled by "make start" from
-      # the latest R2 snapshot (wp-config.php and .htaccess come from config/).
+      # the latest R2 snapshot (wp-config.php, .htaccess and mu-plugins come from config/).
       - wp_files:/var/www/html
       - ./apache/ports.conf:/etc/apache2/ports.conf:ro
       - ./apache/000-default.conf:/etc/apache2/sites-available/000-default.conf:ro

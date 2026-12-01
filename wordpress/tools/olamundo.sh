@@ -105,6 +105,17 @@ start() {
   restic restore "$id:/public_html" --target "$DATA/public_html" --overwrite if-changed --delete
   # wp-config.php and .htaccess always come from git (wordpress/config).
   cp /config/wp-config.php /config/.htaccess "$DATA/public_html/"
+  # So do the mu-plugins in wordpress/config/mu-plugins: each file or directory
+  # there replaces its namesake as a whole (no stale files left inside); other
+  # mu-plugins (clean-archives-lite) come from the snapshot. Removing one from
+  # git doesn't remove it here: delete it in the volume too.
+  local mu="$DATA/public_html/wp-content/mu-plugins" f
+  mkdir -p "$mu"
+  for f in /config/mu-plugins/*; do
+    [ -e "$f" ] || continue
+    rm -rf "${mu:?}/$(basename "$f")"
+    cp -r "$f" "$mu/"
+  done
 
   echo "== Baza"
   wp db reset --yes
