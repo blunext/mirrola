@@ -20,24 +20,24 @@ import (
 // -T: no pseudo-terminal (there is none); --build: the tools image is
 // rebuilt when the scripts or the crawler changed, a no-op otherwise.
 
-const (
-	wpAdmin    = "http://localhost:8000/wp-admin/"
-	previewURL = "http://localhost:8081/"
-	siteURL    = "https://olamundo.pl/"
-)
+const siteURL = "https://olamundo.pl/"
+
+// previewCheck is where the panel itself checks the preview: on this
+// computer, whatever WP_HOST resolves to (WP_BIND is 127.0.0.1 or 0.0.0.0,
+// both answer here).
+const previewCheck = "http://127.0.0.1:8081/"
 
 func compose(args ...string) []string { return append([]string{"compose"}, args...) }
 
 // panelActions builds each action's steps and its result texts.
 type panelActions struct {
 	run *runner
-	// engineStarted: this panel started Docker, so "Zakończ pracę" may
-	// stop it again.
-	engineStarted atomic.Bool
-	// Docker engine (engine.go); tests replace them.
-	startEngine func(context.Context, func(string)) (bool, error)
-	stopEngine  func(context.Context, func(string)) error
-	engineUp    func(context.Context) bool
+	// previewURL is the preview as the authors' browsers reach it
+	// (http://<WP_HOST>:8081/); bind is where its port listens (WP_BIND).
+	previewURL string
+	bind       string
+	// engineUp: whether Docker answers (wpstate.go); tests replace it.
+	engineUp func(context.Context) bool
 	// background starts a long-running docker command (the preview server)
 	// and waitURL waits until a page answers; tests replace them.
 	background func(dir string, args []string, line func(string)) (<-chan error, error)
@@ -49,22 +49,19 @@ type panelActions struct {
 	previewOn atomic.Bool
 }
 
-func newActions(run *runner) *panelActions {
+func newActions(run *runner, cfg siteConfig) *panelActions {
 	run.onTimeout = stopTools
-	return &panelActions{run: run, startEngine: startEngine, stopEngine: stopEngine, engineUp: engineUp,
+	return &panelActions{run: run, previewURL: cfg.previewURL() + "/", bind: cfg.bind, engineUp: engineUp,
 		background: dockerBackground, waitURL: waitURL, answers: answers}
 }
 
 // Limits for steps that may hang (restic waiting on the network or a lock,
-// git push over SSH): about three times what they take (a first start
-// downloads ~570 MB, a minute at 100 Mb/s; a crawl of the local WordPress
-// takes 3–4 minutes; only git uses the internet then).
+// git push over SSH): about three times what they take (a crawl of the
+// local WordPress takes 3–4 minutes; only git uses the internet then).
 const (
-	limitRestore  = 15 * time.Minute
 	limitSnapshot = 15 * time.Minute
 	limitCrawl    = 12 * time.Minute
 	limitGit      = 5 * time.Minute
-	limitCompose  = 4 * time.Minute
 	limitShort    = time.Minute
 )
 
@@ -75,9 +72,7 @@ func stopTools(line func(string)) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	docker := func(args ...string) ([]byte, error) {
-		cmd := exec.CommandContext(ctx, "docker", args...)
-		hideWindow(cmd)
-		return cmd.Output()
+		return exec.CommandContext(ctx, "docker", args...).Output()
 	}
 	out, err := docker("ps", "-q", "--filter", "label=com.docker.compose.project=wordpress",
 		"--filter", "label=com.docker.compose.oneoff=True")
@@ -102,7 +97,7 @@ func timeoutText(err error) string {
 		return ""
 	}
 	text := "Krok " + te.Error() + "."
-	if te.title == "Zapisuję w chmurze…" || te.title == "Pobieram ostatni zapis z chmury…" {
+	if te.title == "Zapisuję w chmurze…" {
 		text += " Zapisy w chmurze mogą przez około pół godziny nie działać."
 	}
 	return text + " "
@@ -115,31 +110,24 @@ type stateError string
 func (e stateError) Error() string { return string(e) }
 
 // do starts the named action; errBusy while another one runs, errUnknown
-// for an action that doesn't exist, a stateError when WordPress isn't in
-// the state the action needs.
+// for an action that doesn't exist, a stateError when WordPress isn't
+// running (every action needs it; starting it is the owner's job).
 func (a *panelActions) do(name string) error {
 	if !actions[name] {
 		return errUnknown
 	}
-	wp := a.run.wpState()
-	switch {
-	case name == "start" && wp == "running":
-		return stateError("WordPress już działa.")
-	case name == "start" && wp != "off":
-		// Unknown: starting would restore the snapshot over whatever is there.
+	switch a.run.wpState() {
+	case "running":
+	case "unknown":
 		return stateError("Sprawdzam, czy WordPress działa; spróbuj za chwilę.")
-	case name != "start" && wp != "running":
-		return stateError("WordPress nie działa; najpierw „Zacznij pracę”.")
+	default:
+		return stateError("WordPress nie działa; daj znać administratorowi.")
 	}
 	switch name {
-	case "start":
-		return a.start()
 	case "save":
 		return a.save()
 	case "preview":
 		return a.preview()
-	case "end":
-		return a.end()
 	case "publish":
 		return a.publish()
 	}
@@ -292,9 +280,8 @@ func (a *panelActions) saveStep(pruneFailed *bool) step {
 }
 
 const (
-	tryAgain   = "Spróbuj jeszcze raz. Jeśli znowu się nie uda, kliknij „Kopiuj logi” i wyślij je administratorowi."
-	pruneNote  = "Stare zapisy w chmurze nie zostały uprzątnięte; daj znać administratorowi (to nie jest pilne)."
-	notStopped = "Nic nie zostało wyłączone, Twoja praca jest dalej w lokalnym WordPressie. "
+	tryAgain  = "Spróbuj jeszcze raz. Jeśli znowu się nie uda, kliknij „Kopiuj logi” i wyślij je administratorowi."
+	pruneNote = "Stare zapisy w chmurze nie zostały uprzątnięte; daj znać administratorowi (to nie jest pilne)."
 )
 
 // withWarnings turns res into a warning when there is something to add.
@@ -322,7 +309,7 @@ func (a *panelActions) save() error {
 			return &result{Kind: "err", Title: "Nie udało się zamknąć podglądu", Text: timeoutText(err) + tryAgain}
 		}
 		return &result{Kind: "err", Title: "Nie udało się zapisać w chmurze",
-			Text: timeoutText(err) + "Twoja praca jest dalej w lokalnym WordPressie, nic nie przepadło. " + tryAgain}
+			Text: timeoutText(err) + "Twoja praca jest dalej w WordPressie, nic nie przepadło. " + tryAgain}
 	})
 }
 
@@ -335,21 +322,21 @@ func (a *panelActions) preview() error {
 		if err := a.stopPreview(ctx, line); err != nil {
 			return err
 		}
-		if a.answers(previewURL) {
+		if a.answers(previewCheck) {
 			return errors.New("port 8081 jest zajęty przez inny program (np. make serve); zamknij go i spróbuj jeszcze raz")
 		}
 		exited, err := a.background(a.run.dir, compose("run", "--rm", "-T", "--name", previewName,
-			"-p", "127.0.0.1:8081:8081", "tools", "serve"), func(l string) { a.run.addLog("podgląd: " + l) })
+			"-p", a.bind+":8081:8081", "tools", "serve"), func(l string) { a.run.addLog("podgląd: " + l) })
 		if err != nil {
 			return err
 		}
 		a.previewOn.Store(true)
-		return a.waitURL(ctx, previewURL, exited)
+		return a.waitURL(ctx, previewCheck, exited)
 	}})
 	return a.run.start("preview", steps, func(err error, failed int) *result {
 		if err == nil {
 			return withWarnings(&result{Kind: "ok", Title: "Podgląd gotowy", Text: "Tak będzie wyglądać strona po wysłaniu.",
-				URL: previewURL, URLLabel: "Otwórz podgląd ↗"}, w.warnings())
+				URL: a.previewURL, URLLabel: "Otwórz podgląd ↗"}, w.warnings())
 		}
 		title := map[string]string{
 			"Zamykam podgląd…":    "Nie udało się zamknąć poprzedniego podglądu",
@@ -365,7 +352,6 @@ func (a *panelActions) preview() error {
 func dockerBackground(dir string, args []string, line func(string)) (<-chan error, error) {
 	cmd := exec.Command("docker", args...)
 	cmd.Dir = dir
-	hideWindow(cmd)
 	pr, pw := io.Pipe()
 	cmd.Stdout, cmd.Stderr = pw, pw
 	if err := cmd.Start(); err != nil {
@@ -458,7 +444,7 @@ func (a *panelActions) publish() error {
 		if err != nil {
 			text := map[string]string{
 				"Zamykam podgląd…":          "Nic nie zostało wysłane.",
-				"Zapisuję w chmurze…":       "Nie udało się zapisać w chmurze. Nic nie zostało wysłane, Twoja praca jest dalej w lokalnym WordPressie.",
+				"Zapisuję w chmurze…":       "Nie udało się zapisać w chmurze. Nic nie zostało wysłane, Twoja praca jest dalej w WordPressie.",
 				"Robię kopię strony…":       "Strona nie została wysłana, ale Twoja praca jest zapisana w chmurze.",
 				"Wysyłam podgląd…":          "Strona na olamundo.pl się nie zmieniła, ale Twoja praca jest zapisana w chmurze.",
 				"Publikuję na olamundo.pl…": "Twoja praca jest zapisana w chmurze, ale strona na olamundo.pl się nie zmieniła.",
@@ -469,7 +455,7 @@ func (a *panelActions) publish() error {
 			return &result{Kind: "err", Title: "Coś poszło nie tak", Text: timeoutText(err) + text + " " + tryAgain}
 		}
 		res := &result{Kind: "ok", Title: "Gotowe! Wysłane na olamundo.pl",
-			Text: "Strona zaktualizuje się w ciągu minuty, dwóch. Możesz pisać dalej albo zakończyć pracę.",
+			Text: "Strona zaktualizuje się w ciągu minuty, dwóch. Możesz pisać dalej.",
 			URL:  siteURL, URLLabel: "Otwórz olamundo.pl ↗"}
 		if unchanged {
 			res.Title, res.Text = "Nic nowego do wysłania", "Strona na olamundo.pl jest już aktualna. Twoja praca jest zapisana w chmurze."
@@ -491,77 +477,4 @@ func plural(n int, one, few, many string) string {
 		return few
 	}
 	return many
-}
-
-// end: "Zakończ pracę" = make stop answering "t": snapshot, then stop the
-// stack; a failed snapshot stops nothing. Docker is stopped too, but only
-// when this panel started it.
-func (a *panelActions) end() error {
-	var pruneFailed bool
-	steps := append(a.previewStep(),
-		a.saveStep(&pruneFailed),
-		step{title: "Wyłączam WordPressa…", args: compose("stop"), timeout: limitCompose},
-	)
-	if a.engineStarted.Load() {
-		steps = append(steps, step{title: "Wyłączam Dockera…", timeout: limitCompose, fn: func(ctx context.Context, line func(string)) error {
-			if err := a.stopEngine(ctx, line); err != nil {
-				return err
-			}
-			a.engineStarted.Store(false)
-			return nil
-		}})
-	}
-	return a.run.start("end", steps, func(err error, failed int) *result {
-		var warnings []string
-		if pruneFailed {
-			warnings = append(warnings, pruneNote)
-		}
-		if err == nil {
-			return withWarnings(&result{Kind: "ok", Title: "Praca zapisana, WordPress wyłączony", Text: "Możesz wyłączyć komputer."}, warnings)
-		}
-		switch steps[failed].title {
-		case "Zamykam podgląd…":
-			return &result{Kind: "err", Title: "Nie udało się zamknąć podglądu", Text: timeoutText(err) + notStopped + tryAgain}
-		case "Zapisuję w chmurze…":
-			return &result{Kind: "err", Title: "Nie udało się zapisać w chmurze", Text: timeoutText(err) + notStopped + tryAgain}
-		case "Wyłączam WordPressa…":
-			return &result{Kind: "err", Title: "Zapisano w chmurze, ale nie udało się wyłączyć WordPressa", Text: timeoutText(err) + tryAgain}
-		}
-		return withWarnings(&result{Kind: "ok", Title: "Praca zapisana, WordPress wyłączony",
-			Text: "Możesz wyłączyć komputer."}, append(warnings, "Tylko Docker nie dał się wyłączyć; nic złego się nie stanie."))
-	})
-}
-
-// start: "Zacznij pracę" = make start, with Docker started first if needed
-// (before closing a leftover preview: that needs Docker).
-func (a *panelActions) start() error {
-	steps := []step{{title: "Włączam Dockera…", timeout: limitCompose, fn: func(ctx context.Context, line func(string)) error {
-		started, err := a.startEngine(ctx, line)
-		if started {
-			a.engineStarted.Store(true)
-		}
-		return err
-	}}}
-	steps = append(steps, a.previewStep()...)
-	steps = append(steps,
-		step{title: "Zatrzymuję WordPressa…", args: compose("stop", "wordpress"), timeout: limitCompose},
-		step{title: "Pobieram ostatni zapis z chmury…", meter: resticMeter, timeout: limitRestore,
-			args: withResticProgress(compose("run", "--rm", "-T", "--build", "tools-restore", "start"))},
-		// The healthcheck answers within seconds; 3 minutes covers a slow first start.
-		step{title: "Uruchamiam WordPressa…", args: compose("up", "-d", "--wait", "--wait-timeout", "180", "wordpress"), timeout: limitCompose},
-	)
-	return a.run.start("start", steps, func(err error, failed int) *result {
-		if err == nil {
-			return &result{Kind: "ok", Title: "WordPress działa",
-				Text: "Pisz w wp-admin. Co jakiś czas kliknij „Zapisz teraz”.", URL: wpAdmin, URLLabel: "Otwórz wp-admin ↗"}
-		}
-		title := map[string]string{
-			"Włączam Dockera…":                 "Nie udało się włączyć Dockera",
-			"Pobieram ostatni zapis z chmury…": "Nie udało się pobrać ostatniego zapisu z chmury",
-		}[steps[failed].title]
-		if title == "" {
-			title = "Nie udało się zacząć pracy"
-		}
-		return &result{Kind: "err", Title: title, Text: timeoutText(err) + tryAgain}
-	})
 }

@@ -16,12 +16,18 @@ import (
 //go:embed panel.html
 var pageHTML []byte
 
-// tokenPlaceholder in panel.html is replaced with the process's token.
-const tokenPlaceholder = "__OLAMUNDO_TOKEN__"
+// Placeholders in panel.html, replaced with the process's token and this
+// computer's addresses (WordPress, preview; see siteConfig).
+const (
+	tokenPlaceholder   = "__OLAMUNDO_TOKEN__"
+	wpPlaceholder      = "__OLAMUNDO_WP__"
+	previewPlaceholder = "__OLAMUNDO_PREVIEW__"
+)
 
 // The actions the page may ask for; nothing else from the browser reaches
-// a command.
-var actions = map[string]bool{"start": true, "save": true, "preview": true, "publish": true, "end": true}
+// a command. Starting and stopping WordPress is not one of them: on one it
+// runs all the time (make start/stop is the owner's).
+var actions = map[string]bool{"save": true, "preview": true, "publish": true}
 
 type server struct {
 	hosts   map[string]bool // accepted Host headers
@@ -32,14 +38,16 @@ type server struct {
 	acts    *panelActions
 }
 
-func newServer(port int, token string, run *runner) *server {
-	s := &server{hosts: map[string]bool{}, origins: map[string]bool{}, token: token, run: run, acts: newActions(run)}
-	for _, h := range []string{"127.0.0.1", "localhost"} {
+func newServer(port int, token string, run *runner, cfg siteConfig) *server {
+	s := &server{hosts: map[string]bool{}, origins: map[string]bool{}, token: token, run: run, acts: newActions(run, cfg)}
+	for _, h := range []string{cfg.host, "127.0.0.1", "localhost"} {
 		hp := fmt.Sprintf("%s:%d", h, port)
 		s.hosts[hp] = true
 		s.origins["http://"+hp] = true
 	}
-	s.page = bytes.ReplaceAll(pageHTML, []byte(tokenPlaceholder), []byte(token))
+	page := bytes.ReplaceAll(pageHTML, []byte(tokenPlaceholder), []byte(token))
+	page = bytes.ReplaceAll(page, []byte(wpPlaceholder), []byte(cfg.wpURL()))
+	s.page = bytes.ReplaceAll(page, []byte(previewPlaceholder), []byte(cfg.previewURL()))
 	return s
 }
 
@@ -54,8 +62,9 @@ func (s *server) routes() http.Handler {
 }
 
 // guard rejects requests that didn't come from this panel's own page:
-//   - Host must be 127.0.0.1:port or localhost:port, so a site that points
-//     its own name at 127.0.0.1 (DNS rebinding) can't read the page or the API;
+//   - Host must be WP_HOST:port, 127.0.0.1:port or localhost:port, so a site
+//     that points its own name at the panel's address (DNS rebinding) can't
+//     read the page or the API (so the bare IP of one is refused too);
 //   - anything but GET must carry the token and, when the browser sends one,
 //     this panel's Origin (cross-site request forgery).
 func (s *server) guard(next http.Handler) http.Handler {
@@ -75,7 +84,6 @@ func (s *server) guard(next http.Handler) http.Handler {
 			}
 		}
 		h := w.Header()
-		h.Set("X-Olamundo-Panel", "1") // a second start recognises a running panel by it
 		h.Set("Cache-Control", "no-store")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
