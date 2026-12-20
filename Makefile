@@ -7,7 +7,7 @@
 #   make start                 # put the latest R2 snapshot into the local WordPress (files
 #                              # volume: only differences; DB: replaced) and start it.
 #                              # Whatever wasn't snapshotted is lost.
-#   (write in http://localhost:8000/wp-admin)
+#   (write in http://<WP_HOST>:8000/wp-admin; WP_HOST in wordpress/.env, Mac: localhost)
 #   make stop [MSG="..."]      # asks whether to push the changes to R2 (make snapshot),
 #                              # then stops WordPress and the DB
 #   make snapshot [MSG="..."]  # push the current state to R2 (MSG becomes a snapshot tag)
@@ -16,7 +16,7 @@
 #   make crawl                 # crawl the local WordPress into the site repo (emptied first,
 #                              # Pages config like _redirects kept). STRICT=1: fail on dead
 #                              # links / output file collisions instead of warning.
-#   make serve                 # preview the crawl on http://localhost:8081 (PORT=)
+#   make serve                 # preview the crawl on port 8081 (PORT=), on WP_BIND (wordpress/.env)
 #   make publish [MSG="..."]   # commit the crawl and push the development branch: Pages
 #                              # deploys the preview https://development.olamundo-3xg.pages.dev
 #   make release               # put the pushed preview live on olamundo.pl: fast-forward
@@ -45,6 +45,12 @@ STRICT      ?=
 BASE        ?= origin/development
 READ_DATA   ?=
 MSG         ?=
+
+# This computer's address and listen address, from wordpress/.env (compose
+# reads the same values; empty or missing = the Mac's defaults).
+ENV_VALUE = $(strip $(shell sed -n 's/^$(1)=//p' wordpress/.env 2>/dev/null | sed 's/[[:space:]]*\#.*//' | tail -n 1))
+WP_HOST := $(or $(call ENV_VALUE,WP_HOST),localhost)
+WP_BIND := $(or $(call ENV_VALUE,WP_BIND),127.0.0.1)
 
 # The tools container (wordpress/tools): --build rebuilds it when the scripts
 # or the crawler changed (a no-op otherwise).
@@ -84,7 +90,7 @@ start:
 	cd wordpress && docker compose stop wordpress
 	$(TOOLS) tools-restore start
 	cd wordpress && docker compose up -d --wait wordpress
-	@echo "WordPress: http://localhost:8000"
+	@echo "WordPress: http://$(WP_HOST):8000"
 
 # Ends a session: asks whether to push the changes to R2 first (t/n, no
 # default), then stops the whole stack (data stays in the volumes). A failed
@@ -119,9 +125,9 @@ crawl:
 	$(WP_RUNNING)
 	$(TOOLS) -e DELAY -e CONCURRENCY -e STRICT tools crawl
 
-# Only on this computer (127.0.0.1), not on the local network.
+# On WP_BIND: only this computer (127.0.0.1, Mac) or the network (0.0.0.0, one).
 serve:
-	$(TOOLS) -p 127.0.0.1:$(PORT):8081 tools serve
+	$(TOOLS) -p $(WP_BIND):$(PORT):8081 tools serve
 
 # Publishes what the last crawl left in the site repo to the preview branch;
 # it does not crawl, and refuses unless the last crawl completed. "git add -A" also picks up new files (new posts,

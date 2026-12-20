@@ -23,9 +23,11 @@ set -euo pipefail
 
 HOST=olamundo-wp
 DATA=/data
-# The address the local WordPress runs at; a snapshot made elsewhere (another
-# address in siteurl) is refused until address rewriting exists.
-LOCAL_URL=http://localhost:8000
+# The address the local WordPress runs at on this computer: http://<WP_HOST>:8000
+# (WP_HOST in .env: localhost on the Mac, olamundo.home.arpa on one). A snapshot
+# keeps the address of the computer it was made on; start rewrites it to this one.
+WP_HOST=${WP_HOST:-localhost}
+LOCAL_URL=http://$WP_HOST:8000
 DUMP=db/olamundo.sql
 # Written by start after a successful restore. snapshot refuses without it: a
 # volume the WordPress image filled with a stock core (after a plain
@@ -56,6 +58,8 @@ for var in RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
 done
 [[ ${RESTIC_REPOSITORY:-} =~ $REPO_REGEX ]] \
   || die "RESTIC_REPOSITORY w wordpress/.env to nie repozytorium bloga (s3:https://<account-id>.r2.cloudflarestorage.com/olamundo)"
+[[ $WP_HOST =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] \
+  || die "WP_HOST w wordpress/.env to nie nazwa hosta (np. localhost albo olamundo.home.arpa): '$WP_HOST'"
 
 wp() { command wp --path="$DATA/public_html" "$@"; }
 
@@ -90,8 +94,8 @@ start() {
   local siteurl
   siteurl=$({ grep -oE "^INSERT INTO \`[a-z0-9_]*options\` VALUES \([0-9]+,'siteurl','[^']*'" "$DUMP" || true; } | sed -E "s/.*,'siteurl','//; s/'$//")
   [ -n "$siteurl" ] || die "w dumpie snapshotu nie ma siteurl; nic nie zmieniono"
-  [ "$siteurl" = "$LOCAL_URL" ] \
-    || die "snapshot ma adres '$siteurl', a nie $LOCAL_URL (zamiana adresów jeszcze nie istnieje); nic nie zmieniono"
+  [[ $siteurl =~ ^http://[a-z0-9.-]+:8000$ ]] \
+    || die "snapshot ma adres '$siteurl', a nie http://<nazwa>:8000; nic nie zmieniono"
 
   # --delete would empty the volume if the snapshot had no WordPress files.
   # Captured first: with pipefail, "restic ls | grep -q" can fail when grep exits early.
@@ -121,8 +125,32 @@ start() {
   wp db reset --yes
   wp db import "$DUMP"
   wp core is-installed || die "po imporcie WordPress nie jest zainstalowany"
+  # The marker is written only once the address is right: without it snapshot
+  # refuses, so a half-rewritten DB can't reach R2.
+  [ "$siteurl" = "$LOCAL_URL" ] || readdress "$siteurl"
   echo "${id}" >"$MARKER"
   echo "== Gotowe: snapshot ${id:0:8}"
+}
+
+# Rewrites the DB from the address the snapshot was made at ($1) to
+# $LOCAL_URL, then checks that the old one is gone. Replaces host:port, so
+# every form of the URL is covered (http://, http:\/\/, //), plus the
+# URL-encoded host%3Aport. WP-CLI unserializes PHP-serialized values and
+# serializes them again (sed on a dump would break them). guid is left alone:
+# it is an identifier, not a link (WordPress's own advice), and is never shown.
+readdress() {
+  local old=${1#http://} new=${LOCAL_URL#http://}
+  local args=(--all-tables-with-prefix --skip-columns=guid)
+  echo "== Adres $1 -> $LOCAL_URL"
+  wp search-replace "$old" "$new" "${args[@]}" --report-changed-only
+  wp search-replace "${old/:/%3A}" "${new/:/%3A}" "${args[@]}" --report-changed-only
+  local form n
+  for form in "$old" "${old/:/%3A}"; do
+    n=$(wp search-replace "$form" x "${args[@]}" --dry-run --format=count)
+    [ "$n" = 0 ] || die "po zamianie w bazie zostało $n wystąpień '$form'; nie zapisuj tego stanu (make start jeszcze raz)"
+  done
+  [ "$(wp option get siteurl)" = "$LOCAL_URL" ] && [ "$(wp option get home)" = "$LOCAL_URL" ] \
+    || die "po zamianie siteurl/home to nie $LOCAL_URL"
 }
 
 snapshot() {
@@ -189,9 +217,10 @@ site_guard() {
   [ -f "$SITE/.mirrola-site" ] || die "$SITE nie wygląda na repo strony (brak .mirrola-site)"
 }
 
-# WordPress answers only to its own address (siteurl http://localhost:8000):
-# forward localhost:8000 in this container to the wordpress service. A TCP
-# forward keeps the Host header as the crawler sends it.
+# WordPress answers only to its own address (siteurl http://<WP_HOST>:8000):
+# WP_HOST points to 127.0.0.1 in this container (extra_hosts), and this
+# forwards 127.0.0.1:8000 to the wordpress service. A TCP forward keeps the
+# Host header as the crawler sends it.
 wp_proxy() {
   getent hosts wordpress >/dev/null || die "kontener wordpress nie działa (make start)"
   socat TCP-LISTEN:8000,bind=127.0.0.1,fork,reuseaddr TCP:wordpress:8000 2>/dev/null &
@@ -321,7 +350,10 @@ site_check() {
   grep -E '^\[(WARN|ERROR)\]' /report/crawl.log | head -n 20 || true
   echo
   local status=0
-  sitecheck -old /tmp/baseline -new /tmp/new -forbid localhost:8000 >/report/report.txt || status=$?
+  # The Mac's address and this computer's must not leak into the mirror.
+  local forbid=localhost:8000
+  [ "$WP_HOST" = localhost ] || forbid+=",$WP_HOST:8000"
+  sitecheck -old /tmp/baseline -new /tmp/new -forbid "$forbid" >/report/report.txt || status=$?
   cat /report/report.txt
   exit "$status"
 }

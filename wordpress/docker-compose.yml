@@ -41,10 +41,16 @@ services:
       db:
         condition: service_healthy
     ports:
-      # Only this computer (127.0.0.1): on all interfaces anyone on the same
-      # network (café Wi-Fi) could reach wp-login.php and xmlrpc.php.
-      # Same port inside: see apache/ports.conf.
-      - "127.0.0.1:8000:8000"
+      # WP_BIND in .env: 127.0.0.1 (default, only this computer: on all
+      # interfaces anyone on the same network, e.g. café Wi-Fi, could reach
+      # wp-login.php and xmlrpc.php) or 0.0.0.0 on one (home network, limited
+      # by the UniFi firewall). Same port inside: see apache/ports.conf.
+      - "${WP_BIND:-127.0.0.1}:8000:8000"
+    # WordPress requests its own address (http://<WP_HOST>:8000) from inside the
+    # container: WP-Cron, Simple Lightbox's layout.html. The name points here,
+    # where Apache listens on 8000.
+    extra_hosts:
+      - "${WP_HOST:-localhost}:127.0.0.1"
     restart: always
     container_name: wordpress
     environment: *wp-env
@@ -84,6 +90,10 @@ services:
     # variables of the calling shell (e.g. a private RESTIC_REPOSITORY) can't
     # override it.
     env_file: .env
+    # The crawl requests http://<WP_HOST>:8000, which olamundo.sh forwards
+    # (socat on 127.0.0.1:8000) to the wordpress service.
+    extra_hosts:
+      - "${WP_HOST:-localhost}:127.0.0.1"
     volumes:
       - wp_files:/data/public_html:ro
       - tools_cache:/cache
