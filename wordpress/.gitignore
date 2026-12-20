@@ -6,5 +6,5 @@ public_html/
 *.sql
 *.sql.zip
 
-# Deploy key for the site repo (blunext/olamundo), one per computer; never commit it.
+# Deploy key for the site repo (blunext/olamundo), shared by the Mac and one; never commit it.
 deploy/

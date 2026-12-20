@@ -19,8 +19,10 @@ FROM restic/restic:0.20.0 AS restic
 # volume must be writable by Apache (uploads, plugin updates).
 FROM wordpress:cli-php8.4
 USER root
-# openssh-client: git over SSH with the deploy key; socat: the localhost:8000
-# forwarder for crawling (WordPress answers only to its own address); grep:
+# openssh-client: git over SSH with the deploy key; socat: forwards
+# 127.0.0.1:8000 to wordpress:8000 for crawling, so the crawl reaches
+# WordPress under its own address http://<WP_HOST>:8000 (extra_hosts points
+# WP_HOST at 127.0.0.1; WordPress answers only to its own address); grep:
 # GNU grep (BusyBox's lacks --exclude-dir and -I, used by the leak check).
 RUN apk add --no-cache bash curl git grep openssh-client socat tzdata \
  && addgroup -g 33 olamundo && adduser -D -H -u 33 -G olamundo -h /tmp olamundo \

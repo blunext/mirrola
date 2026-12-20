@@ -101,7 +101,7 @@ func (s *server) handlePage(w http.ResponseWriter, r *http.Request) {
 
 // state is what the page renders; see panel.html.
 type state struct {
-	WP       string    `json:"wp"`   // off | starting | running | stopping
+	WP       string    `json:"wp"`   // off | running | unknown (wpstate.go)
 	Busy     *string   `json:"busy"` // the running action, or null
 	Progress *progress `json:"progress"`
 	Result   *result   `json:"result"`
