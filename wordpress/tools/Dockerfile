@@ -20,8 +20,9 @@ FROM restic/restic:0.20.0 AS restic
 FROM wordpress:cli-php8.4
 USER root
 # openssh-client: git over SSH with the deploy key; socat: the localhost:8000
-# forwarder for crawling (WordPress answers only to its own address).
-RUN apk add --no-cache bash curl git openssh-client socat tzdata \
+# forwarder for crawling (WordPress answers only to its own address); grep:
+# GNU grep (BusyBox's lacks --exclude-dir and -I, used by the leak check).
+RUN apk add --no-cache bash curl git grep openssh-client socat tzdata \
  && addgroup -g 33 olamundo && adduser -D -H -u 33 -G olamundo -h /tmp olamundo \
  && mkdir -p /data/public_html /cache /site \
  && chown -R 33:33 /data /cache /site
