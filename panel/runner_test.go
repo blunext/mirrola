@@ -193,7 +193,7 @@ func TestStateIsNeverDropped(t *testing.T) {
 }
 
 // Right after an action, the state is probed again: the page must not show
-// the buttons of the state before it (a second "Zacznij pracę").
+// the buttons (or the message) of the state before it.
 func TestStateProbedAfterAction(t *testing.T) {
 	f := &fakeExec{}
 	r := newRunner(".", f.run)

@@ -30,8 +30,11 @@
 # Typical flow: make crawl -> make serve (check it locally) -> make publish
 #               -> check the preview -> make release
 #
-# The authors' panel (buttons for the steps above, http://127.0.0.1:8090):
-#   make panel                 # go run ./panel (needs Go; the second author builds it once, see wordpress/README.md)
+# The authors' panel (three buttons: save, preview, publish; runs on one as a
+# systemd service, http://<WP_HOST>:8090, listening on WP_BIND):
+#   make panel-build           # build it in Docker (golang:1.27) for this computer:
+#                              # ./olamundo-panel (gitignored); rebuild after git pull
+#   make panel                 # go run ./panel (needs Go; for development)
 #
 # Snapshots:
 #   make snapshots             # list snapshots
@@ -74,7 +77,7 @@ crawl check: export CONCURRENCY := $(CONCURRENCY)
 crawl: export STRICT := $(STRICT)
 check: export BASE := $(BASE)
 
-.PHONY: build test panel start stop snapshot snapshots snapshot-check snapshot-init \
+.PHONY: build test panel panel-build start stop snapshot snapshots snapshot-check snapshot-init \
 	crawl serve publish release check
 
 # Development of the crawler itself (needs Go on the host).
@@ -87,6 +90,19 @@ test:
 # The authors' panel from the current code (Ctrl-C stops it).
 panel:
 	go run ./panel
+
+# The authors' panel as a program for this computer (Linux on one; PANEL_OS /
+# PANEL_ARCH override it), built in golang:1.27, so the host needs no Go.
+# The container runs as the calling user, with its Go caches in /tmp: on
+# Linux the binary must not end up owned by root.
+PANEL_OS   ?= $(shell uname -s | tr A-Z a-z)
+PANEL_ARCH ?= $(patsubst x86_64,amd64,$(patsubst aarch64,arm64,$(shell uname -m)))
+panel-build:
+	docker run --rm --user "$$(id -u):$$(id -g)" -e HOME=/tmp -e GOCACHE=/tmp/go-cache \
+		-e GOOS=$(PANEL_OS) -e GOARCH=$(PANEL_ARCH) -e CGO_ENABLED=0 \
+		-v "$(CURDIR)":/src -w /src golang:1.27 \
+		go build -buildvcs=false -o olamundo-panel ./panel
+	@echo "Zbudowany: $(CURDIR)/olamundo-panel ($(PANEL_OS)/$(PANEL_ARCH))"
 
 # Every session starts from the latest snapshot: WordPress is stopped while
 # the tools container replaces its files (wp_files volume) and the DB, then
