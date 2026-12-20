@@ -28,6 +28,10 @@ DATA=/data
 # keeps the address of the computer it was made on; start rewrites it to this one.
 WP_HOST=${WP_HOST:-localhost}
 LOCAL_URL=http://$WP_HOST:8000
+# Local addresses that must never reach the mirror (crawl refuses to leave
+# a publishable tree with them; site-check reports them): the Mac's, any
+# home-network name, and this computer's own.
+FORBID=(localhost:8000 .home.arpa "$WP_HOST:8000")
 DUMP=db/olamundo.sql
 # Written by start after a successful restore. snapshot refuses without it: a
 # volume the WordPress image filled with a stock core (after a plain
@@ -142,15 +146,35 @@ readdress() {
   local old=${1#http://} new=${LOCAL_URL#http://}
   local args=(--all-tables-with-prefix --skip-columns=guid)
   echo "== Adres $1 -> $LOCAL_URL"
-  wp search-replace "$old" "$new" "${args[@]}" --report-changed-only
-  wp search-replace "${old/:/%3A}" "${new/:/%3A}" "${args[@]}" --report-changed-only
-  local form n
-  for form in "$old" "${old/:/%3A}"; do
-    n=$(wp search-replace "$form" x "${args[@]}" --dry-run --format=count)
+  # The colon also URL-encoded (either case) and double-encoded.
+  local i olds=("$old" "${old/:/%3A}" "${old/:/%3a}" "${old/:/%253A}")
+  local news=("$new" "${new/:/%3A}" "${new/:/%3a}" "${new/:/%253A}")
+  for i in "${!olds[@]}"; do
+    sr "${olds[$i]}" "${news[$i]}" "${args[@]}" --report-changed-only
+  done
+  # What is left: every form above, and the old host name alone (any other
+  # form), unless it is localhost (a word that may appear legitimately).
+  local checks=("${olds[@]}") form n
+  [ "${old%:*}" = localhost ] || checks+=("${old%:*}")
+  for form in "${checks[@]}"; do
+    n=$(sr "$form" x "${args[@]}" --dry-run --format=count)
     [ "$n" = 0 ] || die "po zamianie w bazie zostało $n wystąpień '$form'; nie zapisuj tego stanu (make start jeszcze raz)"
   done
   [ "$(wp option get siteurl)" = "$LOCAL_URL" ] && [ "$(wp option get home)" = "$LOCAL_URL" ] \
     || die "po zamianie siteurl/home to nie $LOCAL_URL"
+}
+
+# wp search-replace that fails when WP-CLI skips a table: it skips tables
+# without a primary key ("No primary keys for table …"), and a dry-run check
+# would skip the same table, so a leftover there would go unnoticed.
+sr() {
+  local out
+  out=$(wp search-replace "$@" 2>&1) || { printf '%s\n' "$out"; return 1; }
+  if grep -q 'No primary keys' <<<"$out"; then
+    printf '%s\n' "$out" >&2
+    die "WP-CLI pominął tabelę bez klucza głównego; adres w niej nie został zmieniony"
+  fi
+  printf '%s\n' "$out"
 }
 
 snapshot() {
@@ -232,6 +256,17 @@ wp_proxy() {
   die "lokalny WordPress nie odpowiada (make start)"
 }
 
+# leaked lists up to 10 files under $1 (.git aside) containing a FORBID
+# string. grep exits 1 when nothing matched; anything above is a failure,
+# never "no leak" (BusyBox's grep once failed here on --exclude-dir unseen).
+leaked() {
+  local args=() s out st=0
+  for s in "${FORBID[@]}"; do args+=(-e "$s"); done
+  out=$(grep -rIlF --exclude-dir=.git "${args[@]}" "$1") || st=$?
+  [ "$st" -le 1 ] || die "nie mogę przeszukać kopii strony (grep: kod $st)"
+  [ -z "$out" ] || head -n 10 <<<"$out"
+}
+
 crawl() {
   git_setup
   site_clone
@@ -254,6 +289,12 @@ crawl() {
   echo "== Crawl $LOCAL_URL"
   mirrola -url "$LOCAL_URL" -site-url "$SITE_URL" -dir "$SITE" \
     -delay "${DELAY:-0}" -concurrency "${CONCURRENCY:-10}" $([ "${STRICT:-}" = 1 ] && echo -strict)
+  # The crawler replaces only its own source address; a local address of
+  # another computer (e.g. one's, in a DB restored on the Mac) would pass.
+  # Without the marker publish refuses this crawl.
+  local leaks
+  leaks=$(leaked "$SITE")
+  [ -z "$leaks" ] || die "kopia strony zawiera lokalny adres ($(tr '\n' ' ' <<<"$leaks")); nic nie zostanie opublikowane"
   git -C "$SITE" add -A
   touch "$CRAWL_OK"
   echo "== Zmiany względem origin/$PREVIEW:"
@@ -350,9 +391,8 @@ site_check() {
   grep -E '^\[(WARN|ERROR)\]' /report/crawl.log | head -n 20 || true
   echo
   local status=0
-  # The Mac's address and this computer's must not leak into the mirror.
-  local forbid=localhost:8000
-  [ "$WP_HOST" = localhost ] || forbid+=",$WP_HOST:8000"
+  local forbid
+  forbid=$(IFS=,; echo "${FORBID[*]}")
   sitecheck -old /tmp/baseline -new /tmp/new -forbid "$forbid" >/report/report.txt || status=$?
   cat /report/report.txt
   exit "$status"

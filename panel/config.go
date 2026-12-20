@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"regexp"
 	"strings"
@@ -43,17 +42,30 @@ func parseConfig(f io.Reader) (siteConfig, error) {
 		if !ok || (name != "WP_HOST" && name != "WP_BIND") {
 			continue
 		}
-		// An unquoted .env value ends at " #" (a comment), as in compose.
-		if i := strings.Index(value, " #"); i >= 0 {
-			value = value[:i]
-		}
-		vals[name] = strings.TrimSpace(value)
+		vals[name] = envValue(value)
 	}
 	if err := sc.Err(); err != nil {
 		return siteConfig{}, err
 	}
 	return newConfig(vals["WP_HOST"], vals["WP_BIND"])
 }
+
+// envValue reads a value the way compose does: in quotes ("x" or 'x') the
+// value is what's inside; unquoted, a comment starts at whitespace + "#".
+func envValue(v string) string {
+	v = strings.TrimSpace(v)
+	if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') {
+		if end := strings.IndexByte(v[1:], v[0]); end >= 0 {
+			return v[1 : 1+end]
+		}
+	}
+	if m := commentRe.FindStringIndex(v); m != nil {
+		v = v[:m[0]]
+	}
+	return strings.TrimSpace(v)
+}
+
+var commentRe = regexp.MustCompile(`\s#`)
 
 // newConfig checks the values (the host goes into the page and the allowed
 // Host headers) and fills in the defaults.
@@ -68,8 +80,10 @@ func newConfig(host, bind string) (siteConfig, error) {
 	if !hostRe.MatchString(c.host) {
 		return siteConfig{}, fmt.Errorf("WP_HOST w wordpress/.env to nie nazwa hosta: %q", c.host)
 	}
-	if net.ParseIP(c.bind) == nil {
-		return siteConfig{}, errors.New("WP_BIND w wordpress/.env to nie adres IP: " + c.bind)
+	// The preview is checked on 127.0.0.1 (previewCheck): with any other
+	// address it would never answer there.
+	if c.bind != "127.0.0.1" && c.bind != "0.0.0.0" {
+		return siteConfig{}, errors.New("WP_BIND w wordpress/.env musi być 127.0.0.1 albo 0.0.0.0, jest: " + c.bind)
 	}
 	return c, nil
 }

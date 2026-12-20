@@ -48,9 +48,14 @@ MSG         ?=
 
 # This computer's address and listen address, from wordpress/.env (compose
 # reads the same values; empty or missing = the Mac's defaults).
-ENV_VALUE = $(strip $(shell sed -n 's/^$(1)=//p' wordpress/.env 2>/dev/null | sed 's/[[:space:]]*\#.*//' | tail -n 1))
+# (a comment after the value and quotes around it dropped, as compose does)
+ENV_VALUE = $(strip $(shell sed -n 's/^$(1)=//p' wordpress/.env 2>/dev/null | sed 's/[[:space:]]*\#.*//' | tr -d \"\' | tail -n 1))
 WP_HOST := $(or $(call ENV_VALUE,WP_HOST),localhost)
 WP_BIND := $(or $(call ENV_VALUE,WP_BIND),127.0.0.1)
+# The panel checks the preview on 127.0.0.1: any other address would break it.
+ifeq ($(filter 127.0.0.1 0.0.0.0,$(WP_BIND)),)
+$(error WP_BIND w wordpress/.env musi być 127.0.0.1 albo 0.0.0.0, jest: $(WP_BIND))
+endif
 
 # The tools container (wordpress/tools): --build rebuilds it when the scripts
 # or the crawler changed (a no-op otherwise).
