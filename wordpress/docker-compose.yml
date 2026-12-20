@@ -18,7 +18,7 @@ x-wp-env: &wp-env
 services:
   db:
     image: mariadb:10.6
-    restart: always
+    restart: unless-stopped
     container_name: db
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
@@ -51,7 +51,7 @@ services:
     # where Apache listens on 8000.
     extra_hosts:
       - "${WP_HOST:-localhost}:127.0.0.1"
-    restart: always
+    restart: unless-stopped
     container_name: wordpress
     environment: *wp-env
     volumes:

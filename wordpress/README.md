@@ -12,8 +12,8 @@ napisano od ostatniego zapisu.
 Mac to tylko awaryjna możliwość (sekcja „Praca awaryjna na Macu”). WordPress pracuje zawsze
 w jednym miejscu, nigdy w dwóch naraz.
 
-Polecenia `make` uruchamia się w katalogu głównym repo. Na komputerze potrzebny jest tylko
-Docker; wszystko inne działa w kontenerze narzędzi (`tools/`).
+Polecenia `make` uruchamia się w katalogu głównym repo. Na komputerze potrzebne są Docker,
+`git` i `make`; wszystko inne działa w kontenerze narzędzi (`tools/`).
 
 ## Panel (przyciski)
 
@@ -53,14 +53,18 @@ właściciela (poza tym repo). Na Macu panel nie jest potrzebny.
    `WP_HOST` ustawia się tylko w `.env`, nie w wierszu poleceń: kontener narzędzi czyta
    `.env` sam, więc zmienna z powłoki rozjechałaby się z nim.
 3. Klucz wdrożeniowy do repo strony (tylko do publikacji): **jeden wspólny dla Maca i `one`**,
-   w menedżerze haseł. Nie generuj nowego. Wklej oba pliki:
-   ```bash
-   cd wordpress && mkdir -p deploy && chmod 700 deploy
-   # deploy/olamundo_deploy_key i deploy/olamundo_deploy_key.pub z menedżera haseł
-   chmod 600 deploy/olamundo_deploy_key
-   ```
-   Na Linuksie (`one`) kontener narzędzi (uid 33) musi móc przeczytać klucz i pisać do
-   `.check/` (grupa 33): prawa ustawia skrypt przygotowania z przepisu właściciela.
+   w menedżerze haseł. Nie generuj nowego. Wklej oba pliki do `wordpress/deploy/`:
+   `olamundo_deploy_key` i `olamundo_deploy_key.pub`.
+   - **`one` (Linux): bez `chmod`.** Kontener narzędzi (uid 33) musi móc przeczytać klucz
+     i pisać do `.check/` (grupa 33); prawa ustawia skrypt przygotowania z przepisu
+     właściciela (uruchom go po wklejeniu). `chmod 600` odciąłby kontener od klucza i „Wyślij”
+     przestałoby działać.
+   - **Mac:**
+     ```bash
+     cd wordpress && mkdir -p deploy && chmod 700 deploy
+     # wklej oba pliki, potem:
+     chmod 600 deploy/olamundo_deploy_key
+     ```
 4. `make start` (pierwszy raz pobiera ok. 570 MB z R2). Snapshot dostaje adres tego komputera
    (`wp search-replace`); `make start` zatrzymuje się, jeśli w bazie zostałby stary adres.
 
@@ -68,12 +72,21 @@ właściciela (poza tym repo). Na Macu panel nie jest potrzebny.
 
 Kiedy `one` nie działa albo jest naprawiana.
 
-1. **Najpierw „Zapisz teraz” na `one`**, jeśli jeszcze działa. Od tej chwili nikt nie pisze
-   na `one`.
-2. Na Macu: `make start` (ostatni snapshot z R2 → http://localhost:8000).
-3. Praca i publikacja przez `make` (sekcje niżej), na koniec `make stop` z „t” (zapis do R2).
-4. Powrót: na `one` `make start` (ostatni snapshot, czyli zmiany z Maca); dopiero potem znów
-   pisze się na `one`.
+1. **Najpierw „Zapisz teraz” na `one`**, jeśli jeszcze działa.
+2. **Wyłącz panel i WordPressa na `one`** (od razu, a jeśli `one` nie działa, to jak tylko
+   wróci, zanim ktoś z niej skorzysta):
+   ```bash
+   sudo systemctl disable --now olamundo-panel
+   cd ~/mirrola/wordpress && docker compose stop
+   ```
+   Zatrzymany WordPress nie wstaje sam po restarcie `one` (`restart: unless-stopped`),
+   a wyłączony panel też nie. Inaczej `one` po restarcie pokazałaby starą wersję: ktoś
+   mógłby w niej pisać albo kliknąć „Wyślij” (stara strona na olamundo.pl i nowszy snapshot
+   w R2 niż praca z Maca).
+3. Na Macu: `make start` (ostatni snapshot z R2 → http://localhost:8000).
+4. Praca i publikacja przez `make` (sekcje niżej), na koniec `make stop` z „t” (zapis do R2).
+5. Powrót na `one`: `cd ~/mirrola && make start` (ostatni snapshot, czyli zmiany z Maca), potem
+   `sudo systemctl enable --now olamundo-panel`. Dopiero wtedy znów pisze się na `one`.
 
 **Pułapka:** `make start` zastępuje WordPressa ostatnim snapshotem. Jeśli ktoś pisał na `one`
 po zapisie z punktu 1, `make start` na `one` po powrocie skasuje te zmiany.
@@ -84,7 +97,8 @@ po zapisie z punktu 1, `make start` na `one` po powrocie skasuje te zmiany.
 make start      # ostatni snapshot z R2 → WordPress na http://<WP_HOST>:8000; kasuje
                 # niezapisane zmiany (na one tylko przy odbudowie i po pracy na Macu)
 make snapshot   # zapis do R2 (MSG="..." → znacznik)
-make stop       # pyta, czy zapisać do R2, potem zatrzymuje WordPressa
+make stop       # pyta, czy zapisać do R2, potem zatrzymuje WordPressa (na one: także
+                # dla autorów, aż do make start; nie wstaje sam po restarcie)
 ```
 
 ## Publikacja
