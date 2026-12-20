@@ -90,14 +90,14 @@ func TestRunnerStopsAtFailure(t *testing.T) {
 func TestRunnerOneActionAtATime(t *testing.T) {
 	f := &fakeExec{gate: make(chan struct{})}
 	r := newRunner(".", f.run)
-	if err := r.start("start", threeSteps, finishWith); err != nil {
+	if err := r.start("publish", threeSteps, finishWith); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.start("save", threeSteps, finishWith); !errors.Is(err, errBusy) {
 		t.Fatalf("second action: err = %v, want errBusy", err)
 	}
-	if s := r.state(); s.Busy == nil || *s.Busy != "start" || s.WP != "starting" {
-		t.Fatalf("while starting: %+v", s)
+	if s := r.state(); s.Busy == nil || *s.Busy != "publish" {
+		t.Fatalf("while publishing: %+v", s)
 	}
 	close(f.gate)
 	waitIdle(t, r)
@@ -120,9 +120,9 @@ func TestRunnerLogIsCapped(t *testing.T) {
 func TestBusyActionIsRefused(t *testing.T) {
 	f := &fakeExec{gate: make(chan struct{})}
 	r := newRunner(".", f.run)
-	r.start("start", threeSteps, finishWith) //nolint:errcheck
+	r.start("publish", threeSteps, finishWith) //nolint:errcheck
 	defer func() { close(f.gate); waitIdle(t, r) }()
-	s := newServer(testPort, "tok123", r)
+	s := newServer(testPort, "tok123", r, testCfg)
 	rec := do(t, s, "POST", "/api/action/save", "127.0.0.1:8090", map[string]string{"X-Olamundo-Token": "tok123"})
 	if rec.Code != 409 {
 		t.Fatalf("action while busy = %d, want 409", rec.Code)
@@ -132,7 +132,7 @@ func TestBusyActionIsRefused(t *testing.T) {
 func TestEventsReplayLogAndState(t *testing.T) {
 	r := newRunner(".", nil)
 	r.addLog("earlier line")
-	s := newServer(testPort, "tok123", r)
+	s := newServer(testPort, "tok123", r, testCfg)
 	srv := httptest.NewServer(s.routes())
 	defer srv.Close()
 	req := httptest.NewRequest("GET", srv.URL+"/api/events", nil)
@@ -199,7 +199,7 @@ func TestStateProbedAfterAction(t *testing.T) {
 	r := newRunner(".", f.run)
 	r.wp = "off"
 	r.probe = func(context.Context) string { return "running" }
-	r.start("start", threeSteps, finishWith) //nolint:errcheck
+	r.start("save", threeSteps, finishWith) //nolint:errcheck
 	if s := waitIdle(t, r); s.WP != "running" {
 		t.Fatalf("after the action wp = %s", s.WP)
 	}

@@ -29,7 +29,7 @@ var errBusy = errors.New("busy")
 type step struct {
 	title string // shown while it runs, e.g. "Zapisuję w chmurze…"
 	args  []string
-	// fn, when set, runs instead of docker (e.g. starting the engine).
+	// fn, when set, runs instead of docker (e.g. starting the preview).
 	fn func(ctx context.Context, line func(string)) error
 	// watch, when set, also sees every output line (e.g. to count dead links).
 	watch func(string)
@@ -244,13 +244,6 @@ func (r *runner) state() state {
 	if r.busy != "" {
 		b := r.busy
 		s.Busy = &b
-		// While starting or ending, the pill says so whatever Docker reports.
-		switch b {
-		case "start":
-			s.WP = "starting"
-		case "end":
-			s.WP = "stopping"
-		}
 	}
 	return s
 }
@@ -296,7 +289,6 @@ func dockerExec(ctx context.Context, dir string, args []string, line func(string
 	cmd.Dir = dir
 	// After a kill (timeout), don't wait for the output forever.
 	cmd.WaitDelay = 10 * time.Second
-	hideWindow(cmd)
 	pr, pw := io.Pipe()
 	cmd.Stdout, cmd.Stderr = pw, pw
 	if err := cmd.Start(); err != nil {

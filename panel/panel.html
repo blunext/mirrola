@@ -36,9 +36,6 @@ button{font:inherit}
 .pill.busy{background:var(--warn-soft);color:var(--warn)}
 .pill.on{background:var(--ok-soft);color:var(--ok)}
 .link{font-size:14px;font-weight:600;color:var(--accent)}
-.warnbar{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:10px;background:var(--warn-soft);
-  color:var(--warn);font-size:14px;font-weight:600}
-.warnbar svg{flex:none}
 .msg{display:flex;flex-direction:column;gap:6px;padding:14px 16px;border-radius:12px;border:1px solid transparent}
 .msg .t{font-size:15px;font-weight:800}
 .msg .x{font-size:14px;line-height:1.45;color:var(--text)}
@@ -54,13 +51,9 @@ button{font:inherit}
   background:var(--surface);color:var(--text);line-height:1.2}
 .btn svg{flex:none}
 .btn.primary{border:0;background:var(--accent);color:var(--on-accent);font-size:18px;font-weight:800;min-height:68px;border-radius:14px}
-.btn.big{min-height:72px;font-size:19px}
-.btn.end{border:2px solid var(--text);background:transparent;font-size:16px;font-weight:800}
 .btn:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .workview{display:flex;flex-direction:column;gap:10px}
 .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.sep{height:1px;background:var(--border);margin:6px 0}
-.hint{font-size:13px;color:var(--muted);text-align:center}
 .busyview{display:flex;flex-direction:column;gap:14px;padding:20px;border-radius:14px;background:var(--accent-soft)}
 .busy-title{display:flex;align-items:center;gap:12px;color:var(--accent);font-size:17px;font-weight:800}
 .spin{display:inline-block;flex:none;width:20px;height:20px;border-radius:50%;border:2.5px solid currentColor;
@@ -90,13 +83,8 @@ pre{margin:0;max-height:220px;overflow:auto;padding:12px 14px;border-radius:10px
     <h1>Blog olamundo.pl</h1>
     <div class="head-right">
       <span id="pill" class="pill off"><span class="dot"></span><span id="pill-text">WordPress wyłączony</span></span>
-      <a id="wpadmin" class="link" href="http://localhost:8000/wp-admin/" target="olamundo-wpadmin" hidden>Otwórz wp-admin</a>
+      <a id="wpadmin" class="link" href="__OLAMUNDO_WP__/wp-admin/" target="olamundo-wpadmin" hidden>Otwórz wp-admin</a>
     </div>
-  </div>
-
-  <div class="warnbar">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
-    <span>Przed wyłączeniem komputera kliknij „Zakończ pracę”</span>
   </div>
 
   <div id="msg" class="msg info" role="status" hidden>
@@ -106,9 +94,7 @@ pre{margin:0;max-height:220px;overflow:auto;padding:12px 14px;border-radius:10px
   </div>
 
   <section id="v-off" class="offview" hidden>
-    <p>WordPress jest wyłączony. Kliknij, żeby pobrać ostatni zapis z chmury i zacząć pisać.</p>
-    <button type="button" class="btn primary big" data-action="start">
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>Zacznij pracę</button>
+    <p>WordPress jest wyłączony. Daj znać administratorowi.</p>
   </section>
 
   <section id="v-busy" class="busyview" role="status" aria-live="polite" hidden>
@@ -133,10 +119,6 @@ pre{margin:0;max-height:220px;overflow:auto;padding:12px 14px;border-radius:10px
       <button type="button" class="btn" data-action="preview">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg>Pokaż, jak będzie wyglądać</button>
     </div>
-    <div class="sep"></div>
-    <button type="button" class="btn end" data-action="end">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0"/></svg>Zakończ pracę</button>
-    <div class="hint">Zapisze pracę w chmurze i wyłączy WordPressa.</div>
   </section>
 
   <div class="logs">
@@ -154,10 +136,14 @@ pre{margin:0;max-height:220px;overflow:auto;padding:12px 14px;border-radius:10px
 'use strict';
 const $ = (id) => document.getElementById(id);
 const TOKEN = document.querySelector('meta[name="olamundo-token"]').content;
+// This computer's WordPress and preview (WP_HOST in wordpress/.env), filled
+// in by the panel.
+const WP_URL = '__OLAMUNDO_WP__/';
+const PREVIEW_URL = '__OLAMUNDO_PREVIEW__/';
 
 // The page shows one state object (the same shape as GET /api/state):
-//   wp:       "off" | "starting" | "running" | "stopping"
-//   busy:     null or the running action ("start", "save", "preview", "publish", "end")
+//   wp:       "off" | "unknown" | "running"
+//   busy:     null or the running action ("save", "preview", "publish")
 //   progress: {kind: "pct"|"count"|"spin", value, title, sub?, note?} while busy
 //   result:   null or {kind: "ok"|"warn"|"err", title, text?, url?, urlLabel?} of the last action
 let current = {wp: 'off', busy: null, progress: null, result: null};
@@ -176,8 +162,6 @@ function render(s) {
   const pill = $('pill');
   let cls = 'off', text = 'WordPress wyłączony';
   if (s.wp === 'unknown') { cls = 'busy'; text = 'Sprawdzam…'; }
-  else if (s.wp === 'starting') { cls = 'busy'; text = 'Uruchamiam…'; }
-  else if (s.wp === 'stopping') { cls = 'busy'; text = 'Zatrzymuję…'; }
   else if (running) { cls = 'on'; text = 'WordPress działa'; }
   pill.className = 'pill ' + cls;
   $('pill-text').textContent = text;
@@ -185,8 +169,7 @@ function render(s) {
 
   // Which block: only what makes sense now.
   show($('v-busy'), busy);
-  // "Zacznij pracę" restores the last snapshot over the local WordPress:
-  // offered only when WordPress is known to be off.
+  // WordPress off: nothing to click, starting it is the owner's job.
   show($('v-off'), !busy && s.wp === 'off');
   show($('v-work'), !busy && running);
 
@@ -248,8 +231,8 @@ function renderMsg(m) {
 
 // Each linked page has its own named tab, so a second click reuses it.
 function tabName(url) {
-  if (url.startsWith('http://localhost:8000/')) return 'olamundo-wpadmin';
-  if (url.startsWith('http://localhost:8081/')) return 'olamundo-preview';
+  if (url.startsWith(WP_URL)) return 'olamundo-wpadmin';
+  if (url.startsWith(PREVIEW_URL)) return 'olamundo-preview';
   if (url.startsWith('https://olamundo.pl/')) return 'olamundo-site';
   return '_blank';
 }
@@ -343,17 +326,16 @@ function connect() {
 const DEMO = new URLSearchParams(location.search).get('demo');
 const now = () => new Date().toTimeString().slice(0, 8);
 const RESULTS = {
-  started: {kind: 'ok', title: 'WordPress działa', text: 'Pisz w wp-admin. Co jakiś czas kliknij „Zapisz teraz”.', url: 'http://localhost:8000/wp-admin/', urlLabel: 'Otwórz wp-admin ↗'},
   saved: {kind: 'ok', title: 'Zapisano w chmurze', text: 'Możesz pisać dalej.'},
-  preview: {kind: 'ok', title: 'Podgląd gotowy', text: 'Tak będzie wyglądać strona po wysłaniu.', url: 'http://localhost:8081/', urlLabel: 'Otwórz podgląd ↗'},
-  ok: {kind: 'ok', title: 'Gotowe! Wysłane na olamundo.pl', text: 'Strona zaktualizuje się w ciągu minuty, dwóch. Możesz pisać dalej albo zakończyć pracę.', url: 'https://olamundo.pl/', urlLabel: 'Otwórz olamundo.pl ↗'},
+  preview: {kind: 'ok', title: 'Podgląd gotowy', text: 'Tak będzie wyglądać strona po wysłaniu.', url: PREVIEW_URL, urlLabel: 'Otwórz podgląd ↗'},
+  ok: {kind: 'ok', title: 'Gotowe! Wysłane na olamundo.pl', text: 'Strona zaktualizuje się w ciągu minuty, dwóch. Możesz pisać dalej.', url: 'https://olamundo.pl/', urlLabel: 'Otwórz olamundo.pl ↗'},
   warn: {kind: 'warn', title: 'Gotowe! Wysłane na olamundo.pl', text: 'Strona zaktualizuje się w ciągu minuty, dwóch. Uwaga: 2 linki prowadzą donikąd (lista w logach); popraw je przy okazji w WordPressie.', url: 'https://olamundo.pl/', urlLabel: 'Otwórz olamundo.pl ↗'},
   err: {kind: 'err', title: 'Coś poszło nie tak', text: 'Strona nie została wysłana, ale Twoja praca jest zapisana w chmurze. Kliknij „Kopiuj logi” i wyślij je administratorowi.'},
 };
 const STATES = {
   off: {wp: 'off', busy: null},
   unknown: {wp: 'unknown', busy: null},
-  start: {wp: 'starting', busy: 'start', progress: {kind: 'pct', value: 64, title: 'Pobieram ostatni zapis z chmury…'}},
+  save: {wp: 'running', busy: 'save', progress: {kind: 'pct', value: 64, title: 'Zapisuję w chmurze…'}},
   work: {wp: 'running', busy: null},
   publish: {wp: 'running', busy: 'publish', progress: {kind: 'count', value: 312, title: 'Robię kopię strony…', sub: '✓ Zapisano w chmurze   ● Kopia strony   ○ Publikacja'}},
   ok: {wp: 'running', busy: null, result: RESULTS.ok},
@@ -383,23 +365,18 @@ let demoPublishes = 0;
 // Simulates an action: a few progress updates, then a result.
 function demoAction(name) {
   const steps = {
-    start: [['starting', 'pct', 'Włączam Dockera…', 0], ['starting', 'pct', 'Pobieram ostatni zapis z chmury…', 35],
-      ['starting', 'pct', 'Pobieram ostatni zapis z chmury…', 80], ['starting', 'spin', 'Uruchamiam WordPressa…']],
-    save: [['running', 'spin', 'Zapisuję w chmurze…']],
+    save: [['running', 'pct', 'Zapisuję w chmurze…', 30], ['running', 'pct', 'Zapisuję w chmurze…', 90]],
     preview: [['running', 'count', 'Robię kopię strony…', 120], ['running', 'count', 'Robię kopię strony…', 412], ['running', 'spin', 'Uruchamiam podgląd…']],
     publish: [['running', 'spin', 'Zapisuję w chmurze…', 0, '● Zapisano w chmurze   ○ Kopia strony   ○ Publikacja'],
       ['running', 'count', 'Robię kopię strony…', 150, '✓ Zapisano w chmurze   ● Kopia strony   ○ Publikacja'],
       ['running', 'count', 'Robię kopię strony…', 412, '✓ Zapisano w chmurze   ● Kopia strony   ○ Publikacja'],
       ['running', 'spin', 'Publikuję…', 0, '✓ Zapisano w chmurze   ✓ Kopia strony   ● Publikacja']],
-    end: [['stopping', 'spin', 'Zapisuję w chmurze…'], ['stopping', 'spin', 'Wyłączam WordPressa i Dockera…']],
   }[name];
   const done = {
-    start: {wp: 'running', result: RESULTS.started},
     save: {wp: 'running', result: RESULTS.saved},
     preview: {wp: 'running', result: RESULTS.preview},
     // Publishing cycles through success, warning and failure.
     publish: {wp: 'running', result: [RESULTS.ok, RESULTS.warn, RESULTS.err][demoPublishes++ % 3]},
-    end: {wp: 'off', result: null},
   }[name];
   let i = 0;
   const tick = () => {
