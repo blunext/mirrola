@@ -97,8 +97,8 @@ func timeoutText(err error) string {
 		return ""
 	}
 	text := "Krok " + te.Error() + "."
-	if te.title == "Zapisuję w chmurze…" {
-		text += " Zapisy w chmurze mogą przez około pół godziny nie działać."
+	if te.title == "Robię backup…" {
+		text += " Backup może przez około pół godziny nie działać."
 	}
 	return text + " "
 }
@@ -262,7 +262,7 @@ func (w *crawlWatch) warnings() []string {
 // failure there means the work IS saved, only old snapshots weren't pruned
 // (e.g. a stale lock), so the step succeeds and *pruneFailed is set.
 func (a *panelActions) saveStep(pruneFailed *bool) step {
-	return step{title: "Zapisuję w chmurze…", meter: resticMeter, timeout: limitSnapshot, fn: func(ctx context.Context, line func(string)) error {
+	return step{title: "Robię backup…", meter: resticMeter, timeout: limitSnapshot, fn: func(ctx context.Context, line func(string)) error {
 		retention := false
 		err := a.run.exec(ctx, a.run.dir, withResticProgress(tools("snapshot")), func(l string) {
 			if strings.HasPrefix(l, "== Retencja") {
@@ -281,7 +281,7 @@ func (a *panelActions) saveStep(pruneFailed *bool) step {
 
 const (
 	tryAgain  = "Spróbuj jeszcze raz. Jeśli znowu się nie uda, kliknij „Kopiuj logi” i wyślij je administratorowi."
-	pruneNote = "Stare zapisy w chmurze nie zostały uprzątnięte; daj znać administratorowi (to nie jest pilne)."
+	pruneNote = "Stare backupy nie zostały uprzątnięte; daj znać administratorowi (to nie jest pilne)."
 )
 
 // withWarnings turns res into a warning when there is something to add.
@@ -299,7 +299,7 @@ func (a *panelActions) save() error {
 	steps := append(a.previewStep(), a.saveStep(&pruneFailed))
 	return a.run.start("save", steps, func(err error, failed int) *result {
 		if err == nil {
-			res := &result{Kind: "ok", Title: "Zapisano w chmurze", Text: "Możesz pisać dalej."}
+			res := &result{Kind: "ok", Title: "Backup zrobiony", Text: "Możesz pisać dalej."}
 			if pruneFailed {
 				return withWarnings(res, []string{pruneNote})
 			}
@@ -308,7 +308,7 @@ func (a *panelActions) save() error {
 		if steps[failed].fn != nil && steps[failed].title == "Zamykam podgląd…" {
 			return &result{Kind: "err", Title: "Nie udało się zamknąć podglądu", Text: timeoutText(err) + tryAgain}
 		}
-		return &result{Kind: "err", Title: "Nie udało się zapisać w chmurze",
+		return &result{Kind: "err", Title: "Nie udało się zrobić backupu",
 			Text: timeoutText(err) + "Twoja praca jest dalej w WordPressie, nic nie przepadło. " + tryAgain}
 	})
 }
@@ -431,10 +431,10 @@ func (a *panelActions) publish() error {
 		}},
 	)
 	// Where publishing is, under the title: saved, copy, publication.
-	done := []string{"Zapisano w chmurze", "Kopia strony", "Opublikowano"}
-	todo := []string{"Zapis w chmurze", "Kopia strony", "Publikacja"}
+	done := []string{"Backup", "Kopia strony", "Opublikowano"}
+	todo := []string{"Backup", "Kopia strony", "Publikacja"}
 	for i := range steps {
-		phase := map[string]int{"Zamykam podgląd…": 0, "Zapisuję w chmurze…": 0, "Robię kopię strony…": 1}[steps[i].title]
+		phase := map[string]int{"Zamykam podgląd…": 0, "Robię backup…": 0, "Robię kopię strony…": 1}[steps[i].title]
 		if steps[i].title == "Wysyłam podgląd…" || steps[i].title == "Publikuję na olamundo.pl…" {
 			phase = 2
 		}
@@ -444,13 +444,13 @@ func (a *panelActions) publish() error {
 		if err != nil {
 			text := map[string]string{
 				"Zamykam podgląd…":          "Nic nie zostało wysłane.",
-				"Zapisuję w chmurze…":       "Nie udało się zapisać w chmurze. Nic nie zostało wysłane, Twoja praca jest dalej w WordPressie.",
-				"Robię kopię strony…":       "Strona nie została wysłana, ale Twoja praca jest zapisana w chmurze.",
-				"Wysyłam podgląd…":          "Strona na olamundo.pl się nie zmieniła, ale Twoja praca jest zapisana w chmurze.",
-				"Publikuję na olamundo.pl…": "Twoja praca jest zapisana w chmurze, ale strona na olamundo.pl się nie zmieniła.",
+				"Robię backup…":             "Nie udało się zrobić backupu. Nic nie zostało wysłane, Twoja praca jest dalej w WordPressie.",
+				"Robię kopię strony…":       "Strona nie została wysłana, ale Twoja praca ma backup.",
+				"Wysyłam podgląd…":          "Strona na olamundo.pl się nie zmieniła, ale Twoja praca ma backup.",
+				"Publikuję na olamundo.pl…": "Twoja praca ma backup, ale strona na olamundo.pl się nie zmieniła.",
 			}[steps[failed].title]
 			if steps[failed].title == "Publikuję na olamundo.pl…" && push {
-				text = "Twoja praca jest zapisana w chmurze. Nie wiem na pewno, czy strona na olamundo.pl się zmieniła: zajrzyj na nią za kilka minut."
+				text = "Twoja praca ma backup. Nie wiem na pewno, czy strona na olamundo.pl się zmieniła: zajrzyj na nią za kilka minut."
 			}
 			return &result{Kind: "err", Title: "Coś poszło nie tak", Text: timeoutText(err) + text + " " + tryAgain}
 		}
@@ -458,7 +458,7 @@ func (a *panelActions) publish() error {
 			Text: "Strona zaktualizuje się w ciągu minuty, dwóch. Możesz pisać dalej.",
 			URL:  siteURL, URLLabel: "Otwórz olamundo.pl ↗"}
 		if unchanged {
-			res.Title, res.Text = "Nic nowego do wysłania", "Strona na olamundo.pl jest już aktualna. Twoja praca jest zapisana w chmurze."
+			res.Title, res.Text = "Nic nowego do wysłania", "Strona na olamundo.pl jest już aktualna. Twoja praca ma backup."
 		}
 		warnings := w.warnings()
 		if pruneFailed {
