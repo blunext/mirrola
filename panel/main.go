@@ -60,6 +60,9 @@ func main() {
 		log.Fatalf("nie mogę słuchać na %s: %v", srv.Addr, err)
 	}
 	log.Printf("Panel: http://%s:%d/ (nasłuch %s, repo %s)", cfg.host, *port, srv.Addr, dir)
+	if ph := cfg.panelHost(); ph != "" {
+		log.Printf("Panel przez proxy HTTPS: https://%s/", ph)
+	}
 	log.Fatal(srv.Serve(ln))
 }
 

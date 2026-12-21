@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -11,6 +12,9 @@ const testPort = 8090
 
 // testCfg is one: WordPress at olamundo.home.arpa, ports on all interfaces.
 var testCfg = siteConfig{host: "olamundo.home.arpa", bind: "0.0.0.0"}
+
+// one behind the lab's HTTPS proxy (a placeholder domain, not the real one).
+var testProxyCfg = siteConfig{host: "olamundo.home.arpa", bind: "0.0.0.0", proxy: "proxy.example"}
 
 func do(t *testing.T, s *server, method, path, host string, hdr map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -122,5 +126,57 @@ func TestActionWhileWordPressOff(t *testing.T) {
 	rec := do(t, s, "POST", "/api/action/publish", "olamundo.home.arpa:8090", map[string]string{"X-Olamundo-Token": "tok123"})
 	if rec.Code != http.StatusConflict || !bytes.Contains(rec.Body.Bytes(), []byte("administratorowi")) || len(f.ran) != 0 {
 		t.Fatalf("code %d, body %s, ran %v", rec.Code, rec.Body.String(), f.ran)
+	}
+}
+
+// Behind the HTTPS proxy: the panel's name there is accepted (bare, port 443)
+// with its https Origin; the old addresses keep working until their ports close.
+func TestGuardWithProxy(t *testing.T) {
+	s := newServer(testPort, "tok123", newRunner(".", nil), testProxyCfg)
+	cases := []struct {
+		name string
+		host string
+		hdr  map[string]string
+		want int
+	}{
+		{"page via proxy", "panel.proxy.example", nil, 200},
+		{"page via WP_HOST still", "olamundo.home.arpa:8090", nil, 200},
+		{"proxy name with port", "panel.proxy.example:8090", nil, 403},
+		{"other name in the proxy domain", "podglad.proxy.example", nil, 403},
+		{"the domain itself", "proxy.example", nil, 403},
+		{"bare IP of one", "10.13.60.20:8090", nil, 403},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := do(t, s, "GET", "/", c.host, c.hdr).Code; got != c.want {
+				t.Errorf("GET / (Host %s) = %d, want %d", c.host, got, c.want)
+			}
+		})
+	}
+	for _, c := range []struct {
+		origin string
+		want   int
+	}{
+		{"https://panel.proxy.example", 0},
+		{"http://panel.proxy.example", 403},
+		{"https://podglad.proxy.example", 403},
+		{"https://evil.example", 403},
+	} {
+		code := do(t, s, "POST", "/api/action/nope", "panel.proxy.example",
+			map[string]string{"X-Olamundo-Token": "tok123", "Origin": c.origin}).Code
+		// Accepted origin: the guard lets it through to the router (unknown action = 404).
+		if c.want == 0 && code != 404 || c.want != 0 && code != c.want {
+			t.Errorf("Origin %s = %d", c.origin, code)
+		}
+	}
+	page := string(s.page)
+	if !strings.Contains(page, "'https://podglad.proxy.example/'") {
+		t.Error("page lacks the preview through the proxy")
+	}
+	if strings.Contains(page, ":8081") {
+		t.Error("page still names the preview's port")
+	}
+	if !strings.Contains(page, `href="http://olamundo.home.arpa:8000/wp-admin/"`) {
+		t.Error("wp-admin link changed")
 	}
 }

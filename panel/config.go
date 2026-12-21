@@ -15,9 +15,14 @@ import (
 // http://<host>:8000, the preview at http://<host>:8081, and both, like the
 // panel, listen on bind (127.0.0.1 on the Mac; 0.0.0.0 on one, where the
 // UniFi firewall decides who gets in).
+//
+// With PROXY_DOMAIN set (one: the domain of the lab's HTTPS proxy, Caddy), the
+// panel is also reached at https://panel.<proxy> and the preview at
+// https://podglad.<proxy>; the proxy forwards to the ports above.
 type siteConfig struct {
-	host string // WP_HOST, default localhost
-	bind string // WP_BIND, default 127.0.0.1
+	host  string // WP_HOST, default localhost
+	bind  string // WP_BIND, default 127.0.0.1
+	proxy string // PROXY_DOMAIN, default none
 }
 
 var hostRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`)
@@ -39,7 +44,7 @@ func parseConfig(f io.Reader) (siteConfig, error) {
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		name, value, ok := strings.Cut(sc.Text(), "=")
-		if !ok || (name != "WP_HOST" && name != "WP_BIND") {
+		if !ok || (name != "WP_HOST" && name != "WP_BIND" && name != "PROXY_DOMAIN") {
 			continue
 		}
 		vals[name] = envValue(value)
@@ -47,7 +52,7 @@ func parseConfig(f io.Reader) (siteConfig, error) {
 	if err := sc.Err(); err != nil {
 		return siteConfig{}, err
 	}
-	return newConfig(vals["WP_HOST"], vals["WP_BIND"])
+	return newConfig(vals["WP_HOST"], vals["WP_BIND"], vals["PROXY_DOMAIN"])
 }
 
 // envValue reads a value the way compose does: in quotes ("x" or 'x') the
@@ -69,8 +74,8 @@ var commentRe = regexp.MustCompile(`\s#`)
 
 // newConfig checks the values (the host goes into the page and the allowed
 // Host headers) and fills in the defaults.
-func newConfig(host, bind string) (siteConfig, error) {
-	c := siteConfig{host: host, bind: bind}
+func newConfig(host, bind, proxy string) (siteConfig, error) {
+	c := siteConfig{host: host, bind: bind, proxy: proxy}
 	if c.host == "" {
 		c.host = "localhost"
 	}
@@ -79,6 +84,9 @@ func newConfig(host, bind string) (siteConfig, error) {
 	}
 	if !hostRe.MatchString(c.host) {
 		return siteConfig{}, fmt.Errorf("WP_HOST w wordpress/.env to nie nazwa hosta: %q", c.host)
+	}
+	if c.proxy != "" && !hostRe.MatchString(c.proxy) {
+		return siteConfig{}, fmt.Errorf("PROXY_DOMAIN w wordpress/.env to nie nazwa domeny: %q", c.proxy)
 	}
 	// The preview is checked on 127.0.0.1 (previewCheck): with any other
 	// address it would never answer there.
@@ -89,6 +97,20 @@ func newConfig(host, bind string) (siteConfig, error) {
 }
 
 // wpURL is WordPress's address, previewURL the preview's, both as the
-// authors' browsers reach them (no trailing slash).
-func (c siteConfig) wpURL() string      { return "http://" + c.host + ":8000" }
-func (c siteConfig) previewURL() string { return "http://" + c.host + ":8081" }
+// authors' browsers reach them (no trailing slash). WordPress stays on http
+// until its own move to HTTPS (it keeps its address in the database).
+func (c siteConfig) wpURL() string { return "http://" + c.host + ":8000" }
+func (c siteConfig) previewURL() string {
+	if c.proxy != "" {
+		return "https://podglad." + c.proxy
+	}
+	return "http://" + c.host + ":8081"
+}
+
+// panelHost is the panel's name behind the proxy, or "" without one.
+func (c siteConfig) panelHost() string {
+	if c.proxy == "" {
+		return ""
+	}
+	return "panel." + c.proxy
+}

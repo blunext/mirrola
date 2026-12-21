@@ -45,6 +45,11 @@ func newServer(port int, token string, run *runner, cfg siteConfig) *server {
 		s.hosts[hp] = true
 		s.origins["http://"+hp] = true
 	}
+	// Behind the HTTPS proxy the browser sends the bare name (port 443).
+	if ph := cfg.panelHost(); ph != "" {
+		s.hosts[ph] = true
+		s.origins["https://"+ph] = true
+	}
 	page := bytes.ReplaceAll(pageHTML, []byte(tokenPlaceholder), []byte(token))
 	page = bytes.ReplaceAll(page, []byte(wpPlaceholder), []byte(cfg.wpURL()))
 	s.page = bytes.ReplaceAll(page, []byte(previewPlaceholder), []byte(cfg.previewURL()))
@@ -62,7 +67,8 @@ func (s *server) routes() http.Handler {
 }
 
 // guard rejects requests that didn't come from this panel's own page:
-//   - Host must be WP_HOST:port, 127.0.0.1:port or localhost:port, so a site
+//   - Host must be WP_HOST:port, 127.0.0.1:port, localhost:port or, with
+//     PROXY_DOMAIN, panel.<PROXY_DOMAIN> (through the HTTPS proxy), so a site
 //     that points its own name at the panel's address (DNS rebinding) can't
 //     read the page or the API (so the bare IP of one is refused too);
 //   - anything but GET must carry the token and, when the browser sends one,

@@ -33,7 +33,8 @@ func compose(args ...string) []string { return append([]string{"compose"}, args.
 type panelActions struct {
 	run *runner
 	// previewURL is the preview as the authors' browsers reach it
-	// (http://<WP_HOST>:8081/); bind is where its port listens (WP_BIND).
+	// (http://<WP_HOST>:8081/, or https://podglad.<PROXY_DOMAIN>/ behind the
+	// lab's HTTPS proxy); bind is where its port listens (WP_BIND).
 	previewURL string
 	bind       string
 	// engineUp: whether Docker answers (wpstate.go); tests replace it.
