@@ -130,6 +130,10 @@ func TestPreviewThenNextActionStopsIt(t *testing.T) {
 	if cmds(f) != want || s.Result.Kind != "ok" || s.Result.URL != "http://olamundo.home.arpa:8081/" || !a.previewOn.Load() {
 		t.Fatalf("commands:\n%s\nresult %+v, previewOn %v", cmds(f), s.Result, a.previewOn.Load())
 	}
+	// The log ends with the address to open.
+	if last := a.run.log[len(a.run.log)-1]; !strings.HasSuffix(last, "== Podgląd gotowy: http://olamundo.home.arpa:8081/") {
+		t.Fatalf("last log line = %q", last)
+	}
 	// The next action closes the preview first.
 	f.ran = nil
 	a.do("save") //nolint:errcheck

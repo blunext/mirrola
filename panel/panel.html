@@ -272,12 +272,25 @@ function tabName(url) {
 }
 
 // Logs (always shown).
+// The log follows its end until the reader scrolls up (and again once they
+// scroll back down). Only the reader's scrolling decides: the box also
+// changes height when the buttons and messages above it change, which used
+// to look like scrolling up and stopped the following.
+let follow = true;
+function toEnd() { const pre = $('log'); if (follow) pre.scrollTop = pre.scrollHeight; }
 function drawLog() {
-  const pre = $('log');
-  const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
-  pre.textContent = logLines.length ? logLines.join('\n') : '(na razie pusto)';
-  if (atBottom) pre.scrollTop = pre.scrollHeight;
+  $('log').textContent = logLines.length ? logLines.join('\n') : '(na razie pusto)';
+  toEnd();
 }
+function clearLog() { logLines = []; follow = true; drawLog(); }
+['wheel', 'touchmove', 'keydown', 'pointerdown'].forEach((t) => $('log').addEventListener(t, () => {
+  // Read where the reader ended up once the scroll has happened.
+  requestAnimationFrame(() => {
+    const pre = $('log');
+    follow = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
+  });
+}, {passive: true}));
+new ResizeObserver(toEnd).observe($('log'));
 // A crawl sends thousands of lines: redraw at most once per frame.
 let drawPending = false;
 function addLog(line) {
@@ -334,10 +347,11 @@ function connect() {
   let lost = null;
   es.addEventListener('open', () => {
     clearTimeout(lost);
-    logLines = [];
-    drawLog();
+    clearLog();
   });
   es.addEventListener('log', (e) => addLog(JSON.parse(e.data)));
+  // A new action starts with an empty log.
+  es.addEventListener('clear', clearLog);
   es.addEventListener('state', (e) => render(JSON.parse(e.data)));
   // The browser reconnects by itself; say so only if it takes a while.
   es.addEventListener('error', () => {
@@ -403,6 +417,7 @@ function demoAction(name) {
     // Publishing cycles through success, warning and failure.
     publish: {wp: 'running', result: [RESULTS.ok, RESULTS.warn, RESULTS.err][demoPublishes++ % 3]},
   }[name];
+  clearLog();
   let i = 0;
   const tick = () => {
     if (i < steps.length) {
