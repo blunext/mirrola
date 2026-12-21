@@ -27,7 +27,7 @@ var errBusy = errors.New("busy")
 // step is one command of an action: docker with these arguments, run in the
 // repo's wordpress/ directory (like the Makefile does).
 type step struct {
-	title string // shown while it runs, e.g. "Zapisuję w chmurze…"
+	title string // shown while it runs, e.g. "Robię backup…"
 	args  []string
 	// fn, when set, runs instead of docker (e.g. starting the preview).
 	fn func(ctx context.Context, line func(string)) error
@@ -37,7 +37,7 @@ type step struct {
 	// "count" and its value; hide drops the line from the log (restic's
 	// status lines, one a second).
 	meter func(line string) (kind string, value int, hide, ok bool)
-	// sub is shown under the title, e.g. "✓ Zapisano w chmurze  ● Kopia strony  ○ Publikacja".
+	// sub is shown under the title, e.g. "✓ Backup  ● Kopia strony  ○ Publikacja".
 	sub string
 	// timeout, when set, ends a step that hangs (the runner's onTimeout
 	// then stops its container: killing docker compose doesn't).

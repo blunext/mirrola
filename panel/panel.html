@@ -9,6 +9,15 @@
 :root{
   --bg:#F3F4F6;--surface:#FFFFFF;--border:#D9DDE3;--text:#1B1F24;--muted:#566070;
   --accent:#1F5FD1;--on-accent:#FFFFFF;--accent-soft:#E8EFFC;
+  /* Each button its own colour. Tinted ones ("Otwórz wp-admin" blue,
+     "Zapisz" teal, "Pokaż" violet): border ≥3:1 against the card, text
+     ≥4.5:1 also on hover. "Wyślij" is the only solid one, red: it changes
+     the public site. Neutral: small buttons like "Kopiuj logi". */
+  --pub-bg:#C62828;--pub-hover:#A82020;--on-pub:#FFFFFF;
+  --open-bg:#E8EFFC;--open-hover:#D6E3FA;--open-text:#174BB0;--open-border:#5B86D9;
+  --save-bg:#E2F4F1;--save-hover:#CDEBE6;--save-text:#0B6158;--save-border:#3A9A8E;
+  --prev-bg:#F0EAFD;--prev-hover:#E2D7FB;--prev-text:#5B2BB5;--prev-border:#8C6AD8;
+  --neutral-border:#8A94A3;--neutral-hover:#EEF0F3;
   --ok:#17744B;--ok-soft:#E5F3EB;--err:#B92F1D;--err-soft:#FCEBE8;
   --warn:#7A5000;--warn-soft:#FFF3D1;--log:#15181D;--log-text:#D6DAE0;
   color-scheme:light dark;
@@ -16,26 +25,38 @@
 @media (prefers-color-scheme:dark){:root{
   --bg:#111317;--surface:#1A1D23;--border:#2D323B;--text:#E8EAED;--muted:#A0A7B2;
   --accent:#6E9BF2;--on-accent:#0B1020;--accent-soft:#1E2A44;
+  --pub-bg:#C9372C;--pub-hover:#D44336;--on-pub:#FFFFFF;
+  --open-bg:#1E2A44;--open-hover:#283960;--open-text:#A9C4F7;--open-border:#5B82CC;
+  --save-bg:#123330;--save-hover:#1A4540;--save-text:#7FDCCD;--save-border:#2F9C8E;
+  --prev-bg:#2A2246;--prev-hover:#372C5C;--prev-text:#C9B8FA;--prev-border:#8569D6;
+  --neutral-border:#6B7483;--neutral-hover:#242830;
   --ok:#4CC38A;--ok-soft:#15291F;--err:#FF8A78;--err-soft:#3A1D1A;
   --warn:#F0C060;--warn-soft:#2E2512;--log:#0A0C0F;--log-text:#C9CED6;
 }}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,'Segoe UI',system-ui,Roboto,sans-serif;
-  min-height:100vh;display:flex;justify-content:center;padding:48px 16px}
+  min-height:100vh;display:flex;justify-content:center;padding:32px 24px}
 a{color:inherit}
 button{font:inherit}
 [hidden]{display:none!important}
-.card{width:100%;max-width:560px;align-self:flex-start;background:var(--surface);border:1px solid var(--border);
-  border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:16px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+/* The card fills the window's height, so the logs below the buttons get all
+   the room that is left (at least 300px; on a low window the page scrolls). */
+.card{width:100%;max-width:920px;height:calc(100vh - 64px);min-height:620px;background:var(--surface);border:1px solid var(--border);
+  border-radius:16px;padding:24px 28px;display:flex;flex-direction:column;gap:18px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+@media (max-width:600px){body{padding:12px 8px}.card{height:auto;min-height:calc(100vh - 24px);padding:18px 16px}}
 .head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.head h1{margin:0;font-size:17px;font-weight:800}
+.head h1{margin:0;font-size:20px;font-weight:800}
 .head-right{display:flex;align-items:center;gap:12px}
 .pill{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;padding:5px 10px;border-radius:999px;font-size:13px;font-weight:700}
 .pill .dot{width:8px;height:8px;border-radius:50%;background:currentColor}
 .pill.off{background:var(--err-soft);color:var(--err)}
 .pill.busy{background:var(--warn-soft);color:var(--warn)}
 .pill.on{background:var(--ok-soft);color:var(--ok)}
-.link{font-size:14px;font-weight:600;color:var(--accent)}
+/* "Otwórz wp-admin": a blue button (a link, it opens a tab). */
+.link{display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:10px;border:1.5px solid var(--open-border);
+  background:var(--open-bg);color:var(--open-text);font-size:15px;font-weight:700;text-decoration:none;transition:background-color .12s}
+.link:hover{background:var(--open-hover)}
+.link:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .msg{display:flex;flex-direction:column;gap:6px;padding:14px 16px;border-radius:12px;border:1px solid transparent}
 .msg .t{font-size:15px;font-weight:800}
 .msg .x{font-size:14px;line-height:1.45;color:var(--text)}
@@ -46,14 +67,25 @@ button{font:inherit}
 .msg.err{background:var(--err-soft)} .msg.err .t,.msg.err a{color:var(--err)}
 .offview{display:flex;flex-direction:column;gap:12px;padding:8px 0}
 .offview p{margin:0;font-size:15px;line-height:1.45;color:var(--muted)}
-.btn{display:flex;align-items:center;justify-content:center;gap:10px;border-radius:12px;cursor:pointer;
-  min-height:52px;padding:6px 14px;font-size:15px;font-weight:700;border:1px solid var(--border);
-  background:var(--surface);color:var(--text);line-height:1.2}
+.btn{display:flex;align-items:center;justify-content:center;gap:10px;border-radius:14px;cursor:pointer;
+  min-height:72px;padding:8px 16px;font-size:17px;font-weight:800;border:1.5px solid transparent;
+  line-height:1.2;text-align:center;transition:background-color .12s,transform .06s}
+.btn.save{background:var(--save-bg);color:var(--save-text);border-color:var(--save-border)}
+.btn.save:hover{background:var(--save-hover)}
+.btn.preview{background:var(--prev-bg);color:var(--prev-text);border-color:var(--prev-border)}
+.btn.preview:hover{background:var(--prev-hover)}
+.btn:active{transform:translateY(1px)}
 .btn svg{flex:none}
-.btn.primary{border:0;background:var(--accent);color:var(--on-accent);font-size:18px;font-weight:800;min-height:68px;border-radius:14px}
-.btn:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-.workview{display:flex;flex-direction:column;gap:10px}
-.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.btn.primary{background:var(--pub-bg);color:var(--on-pub);box-shadow:0 1px 2px rgba(0,0,0,.18)}
+.btn.primary:hover{background:var(--pub-hover)}
+.btn:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+/* One button per row, in the order of the work (save, preview, publish),
+   each with a reminder of when to use it beside it (below on a narrow screen). */
+.workview{display:flex;flex-direction:column;gap:12px}
+.action{display:grid;grid-template-columns:300px minmax(0,1fr);gap:20px;align-items:center}
+.action p{margin:0;font-size:15px;line-height:1.5;color:var(--text)}
+.action p b{font-weight:700}
+@media (max-width:700px){.action{grid-template-columns:1fr;gap:8px}}
 .busyview{display:flex;flex-direction:column;gap:14px;padding:20px;border-radius:14px;background:var(--accent-soft)}
 .busy-title{display:flex;align-items:center;gap:12px;color:var(--accent);font-size:17px;font-weight:800}
 .spin{display:inline-block;flex:none;width:20px;height:20px;border-radius:50%;border:2.5px solid currentColor;
@@ -65,13 +97,17 @@ button{font:inherit}
 .bar>div{height:100%;width:0;background:var(--accent);border-radius:6px;transition:width .3s}
 .num{font-size:18px;font-weight:800;font-variant-numeric:tabular-nums}
 .small{font-size:14px;color:var(--muted)}
-.logs{border-top:1px solid var(--border);padding-top:12px;display:flex;flex-direction:column;gap:10px}
+/* Logs: always shown, taking the rest of the card. */
+.logs{flex:1 1 auto;min-height:0;border-top:1px solid var(--border);padding-top:14px;display:flex;flex-direction:column;gap:10px}
 .logs-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.logs-toggle{background:none;border:0;padding:6px 0;color:var(--muted);font-size:14px;font-weight:600;cursor:pointer}
-.logs-copy{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:6px 12px;color:var(--text);
-  font-size:14px;font-weight:600;cursor:pointer}
-pre{margin:0;max-height:220px;overflow:auto;padding:12px 14px;border-radius:10px;background:var(--log);color:var(--log-text);
-  font:12.5px/1.55 ui-monospace,'SF Mono',Consolas,'Cascadia Mono',monospace;white-space:pre-wrap}
+.logs-title{margin:0;font-size:14px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.logs-copy{background:var(--surface);border:1.5px solid var(--neutral-border);border-radius:8px;padding:6px 12px;color:var(--text);
+  font-size:14px;font-weight:700;cursor:pointer}
+.logs-copy:hover{background:var(--neutral-hover)}
+.logs-copy:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+pre{margin:0;flex:1 1 0;min-height:300px;overflow:auto;padding:12px 14px;border-radius:10px;background:var(--log);color:var(--log-text);
+  font:13px/1.55 ui-monospace,'SF Mono',Consolas,'Cascadia Mono',monospace;white-space:pre-wrap}
+@media (max-width:600px){pre{flex:none;height:320px}}
 .demo{position:fixed;left:8px;bottom:8px;font-size:12px;color:var(--muted);background:var(--surface);border:1px solid var(--border);
   border-radius:8px;padding:6px 8px;display:flex;gap:6px;flex-wrap:wrap;max-width:calc(100% - 16px)}
 .demo a{color:var(--accent)}
@@ -83,7 +119,7 @@ pre{margin:0;max-height:220px;overflow:auto;padding:12px 14px;border-radius:10px
     <h1>Blog olamundo.pl</h1>
     <div class="head-right">
       <span id="pill" class="pill off"><span class="dot"></span><span id="pill-text">WordPress wyłączony</span></span>
-      <a id="wpadmin" class="link" href="__OLAMUNDO_WP__/wp-admin/" target="olamundo-wpadmin" hidden>Otwórz wp-admin</a>
+      <a id="wpadmin" class="link" href="__OLAMUNDO_WP__/wp-admin/" target="olamundo-wpadmin" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>Otwórz wp-admin ↗</a>
     </div>
   </div>
 
@@ -111,23 +147,30 @@ pre{margin:0;max-height:220px;overflow:auto;padding:12px 14px;border-radius:10px
   </section>
 
   <section id="v-work" class="workview" hidden>
-    <button type="button" class="btn primary" data-action="publish">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg>Wyślij na olamundo.pl</button>
-    <div class="pair">
-      <button type="button" class="btn" data-action="save">
+    <div class="action">
+      <button type="button" class="btn save" data-action="save" aria-describedby="d-save">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18v-7m0 0-3 3m3-3 3 3M7 19a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 9.5a4.5 4.5 0 0 1-1 9.5"/></svg>Zapisz teraz</button>
-      <button type="button" class="btn" data-action="preview">
+      <p id="d-save">Robi backup Twojej pracy: wpisów (także nieskończonych), zdjęć i ustawień. <b>Na olamundo.pl nic się nie zmienia.</b> Kliknij na koniec pisania, gdy piszesz szkic i jeszcze nic nie publikujesz.</p>
+    </div>
+    <div class="action">
+      <button type="button" class="btn preview" data-action="preview" aria-describedby="d-preview">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg>Pokaż, jak będzie wyglądać</button>
+      <p id="d-preview">Robi kopię strony z tego, co jest teraz w WordPressie, i otwiera ją w nowej karcie, żeby sprawdzić, jak będzie wyglądać po wysłaniu. <b>Nic nie wysyła na olamundo.pl.</b> Trwa kilka minut. Nieobowiązkowe: przydaje się przy większych zmianach.</p>
+    </div>
+    <div class="action">
+      <button type="button" class="btn primary" data-action="publish" aria-describedby="d-publish">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg>Wyślij na olamundo.pl</button>
+      <p id="d-publish">Publikuje na olamundo.pl wszystko, co jest teraz opublikowane w WordPressie (szkice nie). Najpierw sam robi backup. Trwa kilka minut, a strona zmieni się minutę, dwie później.</p>
     </div>
   </section>
 
-  <div class="logs">
+  <section class="logs" aria-labelledby="logs-title">
     <div class="logs-head">
-      <button type="button" class="logs-toggle" id="logs-toggle" aria-expanded="false" aria-controls="log">Pokaż logi ▾</button>
-      <button type="button" class="logs-copy" id="logs-copy" hidden>Kopiuj logi</button>
+      <h2 class="logs-title" id="logs-title">Logi</h2>
+      <button type="button" class="logs-copy" id="logs-copy">Kopiuj logi</button>
     </div>
-    <pre id="log" hidden></pre>
-  </div>
+    <pre id="log" tabindex="0">(na razie pusto)</pre>
+  </section>
 </main>
 
 <div id="demo" class="demo" hidden></div>
@@ -148,8 +191,6 @@ const PREVIEW_URL = '__OLAMUNDO_PREVIEW__/';
 //   result:   null or {kind: "ok"|"warn"|"err", title, text?, url?, urlLabel?} of the last action
 let current = {wp: 'off', busy: null, progress: null, result: null};
 let logLines = [];
-let logsOpen = false;
-let shownResult = null; // the error the logs were last auto-opened for (JSON)
 
 function show(el, on) { el.hidden = !on; }
 
@@ -178,16 +219,9 @@ function render(s) {
   // Message: the last result, or a hint while working.
   let m = null;
   if (!busy && s.result) m = s.result;
-  else if (!busy && running) m = {kind: 'info', title: 'WordPress działa', text: 'Pisz w wp-admin. Co jakiś czas kliknij „Zapisz teraz”.'};
+  else if (!busy && running) m = {kind: 'info', title: 'WordPress działa', text: 'Pisz w wp-admin. Gdy skończysz, wybierz niżej, co dalej.'};
   else if (!busy && s.wp === 'unknown') m = {kind: 'info', title: 'Sprawdzam, czy WordPress działa…', text: 'Docker odpowiada powoli. Przyciski pojawią się, gdy będzie wiadomo.'};
   renderMsg(m);
-
-  // A failed action opens the logs once, so they're ready to copy.
-  const key = s.result ? JSON.stringify(s.result) : null;
-  if (s.result && s.result.kind === 'err' && shownResult !== key) {
-    shownResult = key;
-    setLogs(true);
-  }
 }
 
 function renderProgress(p) {
@@ -237,15 +271,7 @@ function tabName(url) {
   return '_blank';
 }
 
-// Logs.
-function setLogs(open) {
-  logsOpen = open;
-  $('logs-toggle').textContent = open ? 'Ukryj logi ▴' : 'Pokaż logi ▾';
-  $('logs-toggle').setAttribute('aria-expanded', String(open));
-  show($('log'), open);
-  show($('logs-copy'), open);
-  if (open) drawLog();
-}
+// Logs (always shown).
 function drawLog() {
   const pre = $('log');
   const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
@@ -257,12 +283,11 @@ let drawPending = false;
 function addLog(line) {
   logLines.push(line);
   if (logLines.length > 500) logLines = logLines.slice(-500);
-  if (logsOpen && !drawPending) {
+  if (!drawPending) {
     drawPending = true;
     requestAnimationFrame(() => { drawPending = false; drawLog(); });
   }
 }
-$('logs-toggle').addEventListener('click', () => setLogs(!logsOpen));
 $('logs-copy').addEventListener('click', async () => {
   // The program keeps the whole log of the last action; the page only the
   // last lines.
@@ -310,7 +335,7 @@ function connect() {
   es.addEventListener('open', () => {
     clearTimeout(lost);
     logLines = [];
-    if (logsOpen) drawLog();
+    drawLog();
   });
   es.addEventListener('log', (e) => addLog(JSON.parse(e.data)));
   es.addEventListener('state', (e) => render(JSON.parse(e.data)));
@@ -326,23 +351,23 @@ function connect() {
 const DEMO = new URLSearchParams(location.search).get('demo');
 const now = () => new Date().toTimeString().slice(0, 8);
 const RESULTS = {
-  saved: {kind: 'ok', title: 'Zapisano w chmurze', text: 'Możesz pisać dalej.'},
+  saved: {kind: 'ok', title: 'Backup zrobiony', text: 'Możesz pisać dalej.'},
   preview: {kind: 'ok', title: 'Podgląd gotowy', text: 'Tak będzie wyglądać strona po wysłaniu.', url: PREVIEW_URL, urlLabel: 'Otwórz podgląd ↗'},
   ok: {kind: 'ok', title: 'Gotowe! Wysłane na olamundo.pl', text: 'Strona zaktualizuje się w ciągu minuty, dwóch. Możesz pisać dalej.', url: 'https://olamundo.pl/', urlLabel: 'Otwórz olamundo.pl ↗'},
   warn: {kind: 'warn', title: 'Gotowe! Wysłane na olamundo.pl', text: 'Strona zaktualizuje się w ciągu minuty, dwóch. Uwaga: 2 linki prowadzą donikąd (lista w logach); popraw je przy okazji w WordPressie.', url: 'https://olamundo.pl/', urlLabel: 'Otwórz olamundo.pl ↗'},
-  err: {kind: 'err', title: 'Coś poszło nie tak', text: 'Strona nie została wysłana, ale Twoja praca jest zapisana w chmurze. Kliknij „Kopiuj logi” i wyślij je administratorowi.'},
+  err: {kind: 'err', title: 'Coś poszło nie tak', text: 'Strona nie została wysłana, ale Twoja praca ma backup. Kliknij „Kopiuj logi” i wyślij je administratorowi.'},
 };
 const STATES = {
   off: {wp: 'off', busy: null},
   unknown: {wp: 'unknown', busy: null},
-  save: {wp: 'running', busy: 'save', progress: {kind: 'pct', value: 64, title: 'Zapisuję w chmurze…'}},
+  save: {wp: 'running', busy: 'save', progress: {kind: 'pct', value: 64, title: 'Robię backup…'}},
   work: {wp: 'running', busy: null},
-  publish: {wp: 'running', busy: 'publish', progress: {kind: 'count', value: 312, title: 'Robię kopię strony…', sub: '✓ Zapisano w chmurze   ● Kopia strony   ○ Publikacja'}},
+  publish: {wp: 'running', busy: 'publish', progress: {kind: 'count', value: 312, title: 'Robię kopię strony…', sub: '✓ Backup   ● Kopia strony   ○ Publikacja'}},
   ok: {wp: 'running', busy: null, result: RESULTS.ok},
   warn: {wp: 'running', busy: null, result: RESULTS.warn},
   err: {wp: 'running', busy: null, result: RESULTS.err},
 };
-const DEMO_LOG = ['Zapisuję bazę danych…', 'Wysyłam zapis do chmury… OK', 'Robię kopię strony…', 'Przetworzono 288 stron',
+const DEMO_LOG = ['Zapisuję bazę danych…', 'Wysyłam backup… OK', 'Robię kopię strony…', 'Przetworzono 288 stron',
   'BŁĄD: /2025/03/przykladowy-wpis/ – HTTP 500', 'Kopia przerwana.', 'Nic nie zostało opublikowane.'];
 
 function demoBar() {
@@ -365,12 +390,12 @@ let demoPublishes = 0;
 // Simulates an action: a few progress updates, then a result.
 function demoAction(name) {
   const steps = {
-    save: [['running', 'pct', 'Zapisuję w chmurze…', 30], ['running', 'pct', 'Zapisuję w chmurze…', 90]],
+    save: [['running', 'pct', 'Robię backup…', 30], ['running', 'pct', 'Robię backup…', 90]],
     preview: [['running', 'count', 'Robię kopię strony…', 120], ['running', 'count', 'Robię kopię strony…', 412], ['running', 'spin', 'Uruchamiam podgląd…']],
-    publish: [['running', 'spin', 'Zapisuję w chmurze…', 0, '● Zapisano w chmurze   ○ Kopia strony   ○ Publikacja'],
-      ['running', 'count', 'Robię kopię strony…', 150, '✓ Zapisano w chmurze   ● Kopia strony   ○ Publikacja'],
-      ['running', 'count', 'Robię kopię strony…', 412, '✓ Zapisano w chmurze   ● Kopia strony   ○ Publikacja'],
-      ['running', 'spin', 'Publikuję…', 0, '✓ Zapisano w chmurze   ✓ Kopia strony   ● Publikacja']],
+    publish: [['running', 'spin', 'Robię backup…', 0, '● Backup   ○ Kopia strony   ○ Publikacja'],
+      ['running', 'count', 'Robię kopię strony…', 150, '✓ Backup   ● Kopia strony   ○ Publikacja'],
+      ['running', 'count', 'Robię kopię strony…', 412, '✓ Backup   ● Kopia strony   ○ Publikacja'],
+      ['running', 'spin', 'Publikuję…', 0, '✓ Backup   ✓ Kopia strony   ● Publikacja']],
   }[name];
   const done = {
     save: {wp: 'running', result: RESULTS.saved},

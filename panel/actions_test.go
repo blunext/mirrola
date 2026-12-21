@@ -98,7 +98,7 @@ func TestSave(t *testing.T) {
 	f = &fakeExec{fail: "compose"}
 	a = testActions(f)
 	a.do("save") //nolint:errcheck
-	if s := waitIdle(t, a.run); s.Result.Kind != "err" || s.Result.Title != "Nie udało się zapisać w chmurze" {
+	if s := waitIdle(t, a.run); s.Result.Kind != "err" || s.Result.Title != "Nie udało się zrobić backupu" {
 		t.Fatalf("failed save: result %+v", s.Result)
 	}
 }
@@ -112,7 +112,7 @@ func TestPruneFailureIsAWarning(t *testing.T) {
 	a.do("save") //nolint:errcheck
 	s := waitIdle(t, a.run)
 	if cmds(f) != "compose run --rm -e RESTIC_PROGRESS_FPS=1 -T --build tools snapshot" || s.Result.Kind != "warn" ||
-		!strings.Contains(s.Result.Text, "Stare zapisy") {
+		!strings.Contains(s.Result.Text, "Stare backupy") {
 		t.Fatalf("ran:\n%s\nresult %+v", cmds(f), s.Result)
 	}
 }
@@ -154,7 +154,7 @@ func TestPreviewOnButDockerDown(t *testing.T) {
 	a.previewOn.Store(true)
 	a.engineUp = func(context.Context) bool { return false }
 	a.do("save") //nolint:errcheck
-	if s := waitIdle(t, a.run); s.Result.Title != "Nie udało się zapisać w chmurze" || a.previewOn.Load() {
+	if s := waitIdle(t, a.run); s.Result.Title != "Nie udało się zrobić backupu" || a.previewOn.Load() {
 		t.Fatalf("result %+v", s.Result)
 	}
 }
@@ -250,7 +250,7 @@ func TestPublishFailures(t *testing.T) {
 	a.run.exec = failingExec(f, "tools crawl")
 	a.do("publish") //nolint:errcheck
 	s := waitIdle(t, a.run)
-	if len(f.ran) != 2 || s.Result.Kind != "err" || !strings.Contains(s.Result.Text, "zapisana w chmurze") {
+	if len(f.ran) != 2 || s.Result.Kind != "err" || !strings.Contains(s.Result.Text, "ma backup") {
 		t.Fatalf("ran %v, result %+v", f.ran, s.Result)
 	}
 
@@ -310,9 +310,9 @@ func TestMeters(t *testing.T) {
 }
 
 func TestPhases(t *testing.T) {
-	done := []string{"Zapisano w chmurze", "Kopia strony", "Opublikowano"}
-	todo := []string{"Zapis w chmurze", "Kopia strony", "Publikacja"}
-	if got := phases(1, done, todo); got != "✓ Zapisano w chmurze   ● Kopia strony   ○ Publikacja" {
+	done := []string{"Backup", "Kopia strony", "Opublikowano"}
+	todo := []string{"Backup", "Kopia strony", "Publikacja"}
+	if got := phases(1, done, todo); got != "✓ Backup   ● Kopia strony   ○ Publikacja" {
 		t.Errorf("phases(1) = %q", got)
 	}
 }
