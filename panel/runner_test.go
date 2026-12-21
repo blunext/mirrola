@@ -222,3 +222,34 @@ func TestActionLogIsWhole(t *testing.T) {
 		t.Fatalf("recent log has %d lines", len(r.log))
 	}
 }
+
+// Each action starts with an empty log, and connected pages are told to
+// empty theirs before its first line.
+func TestActionClearsLog(t *testing.T) {
+	r := newRunner(".", (&fakeExec{}).run)
+	r.addLog("from the last action")
+	sb, _, cancel := r.subscribe()
+	defer cancel()
+	r.start("save", threeSteps, finishWith) //nolint:errcheck
+	waitIdle(t, r)
+	if first := <-sb.logs; first != clearLog {
+		t.Fatalf("first event = %q, want clear", first)
+	}
+	for _, l := range r.log {
+		if strings.Contains(l, "from the last action") {
+			t.Fatalf("old line kept: %q", r.log)
+		}
+	}
+}
+
+// Docker compose's container states and the make hint never reach the log.
+func TestNoiseIsHidden(t *testing.T) {
+	r := newRunner(".", nil)
+	for _, l := range []string{"Container db Running", "Container db Healthy", "Container olamundo-preview Created",
+		"Dalej: make serve (podgląd na tym komputerze), potem make publish", "Container db Error response", "kept"} {
+		r.addLog(l)
+	}
+	if len(r.log) != 2 || !strings.HasSuffix(r.log[0], "Container db Error response") || !strings.HasSuffix(r.log[1], "kept") {
+		t.Fatalf("log = %q", r.log)
+	}
+}

@@ -327,12 +327,22 @@ func (a *panelActions) preview() error {
 			return errors.New("port 8081 jest zajęty przez inny program (np. make serve); zamknij go i spróbuj jeszcze raz")
 		}
 		exited, err := a.background(a.run.dir, compose("run", "--rm", "-T", "--name", previewName,
-			"-p", a.bind+":8081:8081", "tools", "serve"), func(l string) { a.run.addLog("podgląd: " + l) })
+			"-p", a.bind+":8081:8081", "tools", "serve"), func(l string) {
+			// The server's own "Serving … on http://localhost:8081" names
+			// the address inside the container, not the one to open.
+			if !strings.HasPrefix(l, "Serving ") {
+				a.run.addLog("podgląd: " + l)
+			}
+		})
 		if err != nil {
 			return err
 		}
 		a.previewOn.Store(true)
-		return a.waitURL(ctx, previewCheck, exited)
+		if err := a.waitURL(ctx, previewCheck, exited); err != nil {
+			return err
+		}
+		line("== Podgląd gotowy: " + a.previewURL)
+		return nil
 	}})
 	return a.run.start("preview", steps, func(err error, failed int) *result {
 		if err == nil {

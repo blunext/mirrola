@@ -157,11 +157,11 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 			return
 		case l := <-sb.logs:
 			// Whatever else is queued goes in the same write.
-			writeEvent(w, event{"log", l})
+			writeLog(w, l)
 			for more := true; more; {
 				select {
 				case l = <-sb.logs:
-					writeEvent(w, event{"log", l})
+					writeLog(w, l)
 				default:
 					more = false
 				}
@@ -175,6 +175,15 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 			fl.Flush()
 		}
 	}
+}
+
+// writeLog sends a log line, or "clear" for clearLog.
+func writeLog(w io.Writer, l string) {
+	if l == clearLog {
+		writeEvent(w, event{"clear", nil})
+		return
+	}
+	writeEvent(w, event{"log", l})
 }
 
 // writeEvent writes one SSE event; the data is always one line of JSON.

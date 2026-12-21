@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -106,6 +107,14 @@ func (r *runner) start(name string, steps []step, finish func(err error, failed 
 	}
 	r.busy, r.result, r.full = name, nil, nil
 	r.progress = &progress{Kind: "spin", Title: steps[0].title}
+	// Each action starts with an empty log, on every connected page too.
+	r.log = nil
+	for sb := range r.subs {
+		select {
+		case sb.logs <- clearLog:
+		default:
+		}
+	}
 	r.mu.Unlock()
 	r.broadcastState()
 
@@ -188,7 +197,19 @@ func (r *runner) setMeter(kind string, v int) {
 	r.broadcastState()
 }
 
+// clearLog, sent in place of a log line, tells the page to empty its log
+// (a real line always starts with the time, so never matches).
+const clearLog = ""
+
+// noise are lines nobody needs to read: docker compose reporting the state
+// of each container it starts ("Container db Healthy") and the script's
+// hint for make users ("Dalej: make serve …").
+var noise = regexp.MustCompile(`^(Container \S+ (Running|Waiting|Healthy|Creating|Created|Recreate|Recreated|Starting|Started|Stopping|Stopped|Removing|Removed)|Dalej: make )`)
+
 func (r *runner) addLog(line string) {
+	if noise.MatchString(line) {
+		return
+	}
 	line = time.Now().Format("15:04:05") + "  " + line
 	r.mu.Lock()
 	r.log = append(r.log, line)
