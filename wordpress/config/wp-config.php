@@ -52,6 +52,18 @@ define('DB_COLLATE', '');
 // define('FORCE_SSL_LOGIN', true);
 // define('FORCE_SSL_ADMIN', true);
 
+/**
+ * Behind the lab's HTTPS proxy (Caddy on one) Apache gets plain http on port
+ * 8000, and Caddy says the visitor used https in X-Forwarded-Proto (it sets
+ * the header itself, replacing one sent by the visitor). Without this
+ * WordPress, whose address is https://olamundo.<domain>, would redirect every
+ * request to https again, in a loop. Someone reaching port 8000 directly could
+ * only make WordPress think the request was https.
+ */
+if (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https') {
+	$_SERVER['HTTPS'] = 'on';
+}
+
 
 /**#@+
  * Authentication Unique Keys and Salts.

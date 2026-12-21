@@ -78,8 +78,7 @@ func TestConfigURLsWithProxy(t *testing.T) {
 	if testCfg.panelHost() != "" {
 		t.Fatalf("panelHost without proxy = %q", testCfg.panelHost())
 	}
-	// WordPress stays on http until its own move to HTTPS.
-	if testProxyCfg.wpURL() != "http://olamundo.home.arpa:8000" ||
+	if testProxyCfg.wpURL() != "https://olamundo.proxy.example" ||
 		testProxyCfg.previewURL() != "https://podglad.proxy.example" ||
 		testProxyCfg.panelHost() != "panel.proxy.example" {
 		t.Fatalf("%s %s %s", testProxyCfg.wpURL(), testProxyCfg.previewURL(), testProxyCfg.panelHost())

@@ -1,9 +1,12 @@
 # WordPress olamundo.pl
 
 WordPress działa cały czas na serwerze `one` w sieci domowej:
-**http://olamundo.home.arpa:8000** (pisanie w `/wp-admin`). Nic nie trzeba uruchamiać.
-Zapis, podgląd i publikację robi się przyciskami w panelu: **http://olamundo.home.arpa:8090**.
-Oba adresy działają tylko z urządzeń wpuszczonych przez zaporę w sieci domowej.
+**https://olamundo.\<domena labu\>** (pisanie w `/wp-admin`). Nic nie trzeba uruchamiać.
+Zapis, podgląd i publikację robi się przyciskami w panelu: **https://panel.\<domena labu\>**.
+Domena labu to `PROXY_DOMAIN` z `wordpress/.env` na `one` (dokładne adresy podaje
+właściciel; nie ma ich w tym publicznym repo). Przed WordPressem, panelem i podglądem stoi
+serwer HTTPS labu (Caddy, z prawdziwym certyfikatem), opisany w przepisie właściciela.
+Adresy działają tylko z urządzeń wpuszczonych przez zaporę w sieci domowej.
 
 Kopią zapasową jest snapshot w Cloudflare R2 (restic): powstaje przy „Zapisz teraz” i przy
 „Wyślij na olamundo.pl”. Automatycznego zapisu nie ma. Jeśli `one` padnie, przepada to, co
@@ -19,7 +22,7 @@ Polecenia `make` uruchamia się w katalogu głównym repo. Na komputerze potrzeb
 
 - **Zapisz teraz**: zapis do R2 (to samo co `make snapshot`).
 - **Pokaż, jak będzie wyglądać**: kopia strony z obecnego WordPressa i jej podgląd pod
-  http://olamundo.home.arpa:8081 (to samo co `make crawl` + `make serve`).
+  https://podglad.\<domena labu\> (to samo co `make crawl` + `make serve`).
 - **Wyślij na olamundo.pl**: zapis, kopia strony, podgląd na Pages i olamundo.pl naraz
   (`make snapshot`, `crawl`, `publish`, `release`), bez oglądania podglądu na Pages.
 
@@ -42,16 +45,19 @@ właściciela (poza tym repo). Na Macu panel nie jest potrzebny.
    repo (`git clone https://github.com/blunext/mirrola.git`).
 2. `wordpress/.env` według `.env.example`. Wartości (hasła bazy, salty, hasło resticu,
    token R2) są w menedżerze haseł właściciela; bez hasła resticu snapshotów nie da się
-   odczytać. Między komputerami różnią się tylko trzy:
+   odczytać. Między komputerami różnią się tylko cztery:
 
    | | `one` | Mac |
    |---|---|---|
-   | `WP_HOST` (adres `http://<WP_HOST>:8000`) | `olamundo.home.arpa` | `localhost` (albo puste) |
-   | `WP_BIND` (gdzie słuchają porty) | `0.0.0.0` (sieć, za zaporą) | `127.0.0.1` (albo puste) |
+   | `PROXY_DOMAIN` (WordPress pod `https://olamundo.<PROXY_DOMAIN>`) | domena labu | puste |
+   | `WP_HOST` (bez `PROXY_DOMAIN` adres `http://<WP_HOST>:8000`) | `olamundo.home.arpa` | `localhost` (albo puste) |
+   | `WP_BIND` (gdzie słuchają porty) | `127.0.0.1` (z sieci tylko przez HTTPS) | `127.0.0.1` (albo puste) |
    | `PUBLISHER` (podpis commitów publikacji) | `one` | `mac` |
 
-   `WP_HOST` ustawia się tylko w `.env`, nie w wierszu poleceń: kontener narzędzi czyta
-   `.env` sam, więc zmienna z powłoki rozjechałaby się z nim.
+   `WP_HOST` i `PROXY_DOMAIN` ustawia się tylko w `.env`, nie w wierszu poleceń: kontener
+   narzędzi czyta `.env` sam, więc zmienna z powłoki rozjechałaby się z nim. Z
+   `PROXY_DOMAIN` kopia strony (`make crawl`, `make check`, „Pokaż”, „Wyślij”) idzie przez
+   serwer HTTPS na tym komputerze: bez niego nie zadziała (wtedy praca awaryjna na Macu).
 3. Klucz wdrożeniowy do repo strony (tylko do publikacji): **jeden wspólny dla Maca i `one`**,
    w menedżerze haseł. Nie generuj nowego. Wklej oba pliki do `wordpress/deploy/`:
    `olamundo_deploy_key` i `olamundo_deploy_key.pub`.
@@ -87,7 +93,7 @@ i snapshot w R2 nowszy niż praca z Maca. A to, co ktoś napisał na `one` bez �
 ## Polecenia (właściciel)
 
 ```bash
-make start      # ostatni snapshot z R2 → WordPress na http://<WP_HOST>:8000; kasuje
+make start      # ostatni snapshot z R2 → WordPress pod adresem tego komputera; kasuje
                 # niezapisane zmiany (na one tylko przy odbudowie i po pracy na Macu)
 make snapshot   # zapis do R2 (MSG="..." → znacznik)
 make stop       # pyta, czy zapisać do R2, potem zatrzymuje WordPressa (nie wstaje sam

@@ -173,10 +173,10 @@ func TestGuardWithProxy(t *testing.T) {
 	if !strings.Contains(page, "'https://podglad.proxy.example/'") {
 		t.Error("page lacks the preview through the proxy")
 	}
-	if strings.Contains(page, ":8081") {
-		t.Error("page still names the preview's port")
+	if strings.Contains(page, ":8081") || strings.Contains(page, ":8000") {
+		t.Error("page still names a port")
 	}
-	if !strings.Contains(page, `href="http://olamundo.home.arpa:8000/wp-admin/"`) {
-		t.Error("wp-admin link changed")
+	if !strings.Contains(page, `href="https://olamundo.proxy.example/wp-admin/"`) {
+		t.Error("page lacks wp-admin through the proxy")
 	}
 }

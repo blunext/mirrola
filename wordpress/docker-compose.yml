@@ -46,11 +46,15 @@ services:
       # wp-login.php and xmlrpc.php) or 0.0.0.0 on one (home network, limited
       # by the UniFi firewall). Same port inside: see apache/ports.conf.
       - "${WP_BIND:-127.0.0.1}:8000:8000"
-    # WordPress requests its own address (http://<WP_HOST>:8000) from inside the
-    # container: WP-Cron, Simple Lightbox's layout.html. The name points here,
-    # where Apache listens on 8000.
+    # WordPress requests its own address from inside the container: WP-Cron,
+    # Simple Lightbox's layout.html. http://<WP_HOST>:8000 points here, where
+    # Apache listens on 8000; behind the lab's HTTPS proxy (PROXY_DOMAIN in
+    # .env, one) https://olamundo.<PROXY_DOMAIN> points to the host, where
+    # Caddy answers on 443 with the real certificate and forwards to port 8000.
+    # Without PROXY_DOMAIN (Mac) the second name is a placeholder nobody uses.
     extra_hosts:
       - "${WP_HOST:-localhost}:127.0.0.1"
+      - "olamundo.${PROXY_DOMAIN:-proxy.invalid}:host-gateway"
     restart: unless-stopped
     container_name: wordpress
     environment: *wp-env
@@ -90,10 +94,13 @@ services:
     # variables of the calling shell (e.g. a private RESTIC_REPOSITORY) can't
     # override it.
     env_file: .env
-    # The crawl requests http://<WP_HOST>:8000, which olamundo.sh forwards
-    # (socat on 127.0.0.1:8000) to the wordpress service.
+    # The crawl requests WordPress's own address: http://<WP_HOST>:8000, which
+    # olamundo.sh forwards (socat on 127.0.0.1:8000) to the wordpress service,
+    # or behind the proxy https://olamundo.<PROXY_DOMAIN>, through Caddy on the
+    # host (see the wordpress service).
     extra_hosts:
       - "${WP_HOST:-localhost}:127.0.0.1"
+      - "olamundo.${PROXY_DOMAIN:-proxy.invalid}:host-gateway"
     volumes:
       - wp_files:/data/public_html:ro
       - tools_cache:/cache

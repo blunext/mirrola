@@ -11,14 +11,16 @@ import (
 )
 
 // siteConfig is this computer's address and listen address, read from
-// wordpress/.env like the Makefile and docker compose do: WordPress is at
-// http://<host>:8000, the preview at http://<host>:8081, and both, like the
-// panel, listen on bind (127.0.0.1 on the Mac; 0.0.0.0 on one, where the
-// UniFi firewall decides who gets in).
+// wordpress/.env like the Makefile and docker compose do: without a proxy
+// WordPress is at http://<host>:8000 and the preview at http://<host>:8081;
+// both, like the panel, listen on bind (127.0.0.1 on the Mac, and on one
+// behind the proxy; 0.0.0.0 makes them reachable from the network, behind
+// the UniFi firewall).
 //
 // With PROXY_DOMAIN set (one: the domain of the lab's HTTPS proxy, Caddy), the
-// panel is also reached at https://panel.<proxy> and the preview at
-// https://podglad.<proxy>; the proxy forwards to the ports above.
+// panel is also reached at https://panel.<proxy>, the preview at
+// https://podglad.<proxy> and WordPress only at https://olamundo.<proxy> (its
+// address in the database); the proxy forwards to the ports above.
 type siteConfig struct {
 	host  string // WP_HOST, default localhost
 	bind  string // WP_BIND, default 127.0.0.1
@@ -97,9 +99,14 @@ func newConfig(host, bind, proxy string) (siteConfig, error) {
 }
 
 // wpURL is WordPress's address, previewURL the preview's, both as the
-// authors' browsers reach them (no trailing slash). WordPress stays on http
-// until its own move to HTTPS (it keeps its address in the database).
-func (c siteConfig) wpURL() string { return "http://" + c.host + ":8000" }
+// authors' browsers reach them (no trailing slash). wpURL is the address
+// olamundo.sh gives WordPress (LOCAL_URL): the two must agree.
+func (c siteConfig) wpURL() string {
+	if c.proxy != "" {
+		return "https://olamundo." + c.proxy
+	}
+	return "http://" + c.host + ":8000"
+}
 func (c siteConfig) previewURL() string {
 	if c.proxy != "" {
 		return "https://podglad." + c.proxy

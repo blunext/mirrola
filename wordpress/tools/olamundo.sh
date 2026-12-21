@@ -24,14 +24,25 @@ set -euo pipefail
 HOST=olamundo-wp
 DATA=/data
 # The address the local WordPress runs at on this computer: http://<WP_HOST>:8000
-# (WP_HOST in .env: localhost on the Mac, olamundo.home.arpa on one). A snapshot
-# keeps the address of the computer it was made on; start rewrites it to this one.
+# (WP_HOST in .env, localhost on the Mac), or https://olamundo.<PROXY_DOMAIN>
+# behind the lab's HTTPS proxy (one: Caddy on the host forwards to port 8000).
+# A snapshot keeps the address of the computer it was made on; start rewrites
+# it to this one.
 WP_HOST=${WP_HOST:-localhost}
-LOCAL_URL=http://$WP_HOST:8000
+PROXY_DOMAIN=${PROXY_DOMAIN:-}
+if [ -n "$PROXY_DOMAIN" ]; then
+  LOCAL_URL=https://olamundo.$PROXY_DOMAIN
+else
+  LOCAL_URL=http://$WP_HOST:8000
+fi
 # Local addresses that must never reach the mirror (crawl refuses to leave
 # a publishable tree with them; site-check reports them): the Mac's, any
-# home-network name, and this computer's own.
+# home-network name, and this computer's own. The proxy's name is known only
+# where PROXY_DOMAIN is set (the real domain stays out of this public repo):
+# on the Mac, a DB restored from one has it rewritten everywhere, guid
+# included (readdress), so what is left would be localhost:8000.
 FORBID=(localhost:8000 .home.arpa "$WP_HOST:8000")
+[ -z "$PROXY_DOMAIN" ] || FORBID+=("olamundo.$PROXY_DOMAIN")
 DUMP=db/olamundo.sql
 # Written by start after a successful restore. snapshot refuses without it: a
 # volume the WordPress image filled with a stock core (after a plain
@@ -64,6 +75,8 @@ done
   || die "RESTIC_REPOSITORY w wordpress/.env to nie repozytorium bloga (s3:https://<account-id>.r2.cloudflarestorage.com/olamundo)"
 [[ $WP_HOST =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] \
   || die "WP_HOST w wordpress/.env to nie nazwa hosta (np. localhost albo olamundo.home.arpa): '$WP_HOST'"
+[ -z "$PROXY_DOMAIN" ] || [[ $PROXY_DOMAIN =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] \
+  || die "PROXY_DOMAIN w wordpress/.env to nie nazwa domeny: '$PROXY_DOMAIN'"
 
 wp() { command wp --path="$DATA/public_html" "$@"; }
 
@@ -98,8 +111,12 @@ start() {
   local siteurl
   siteurl=$({ grep -oE "^INSERT INTO \`[a-z0-9_]*options\` VALUES \([0-9]+,'siteurl','[^']*'" "$DUMP" || true; } | sed -E "s/.*,'siteurl','//; s/'$//")
   [ -n "$siteurl" ] || die "w dumpie snapshotu nie ma siteurl; nic nie zmieniono"
-  [[ $siteurl =~ ^http://[a-z0-9.-]+:8000$ ]] \
-    || die "snapshot ma adres '$siteurl', a nie http://<nazwa>:8000; nic nie zmieniono"
+  [[ $siteurl =~ ^http://[a-z0-9.-]+:8000$ || $siteurl =~ ^https://olamundo\.[a-z0-9.-]+$ ]] \
+    || die "snapshot ma adres '$siteurl', a nie http://<nazwa>:8000 ani https://olamundo.<domena>; nic nie zmieniono"
+  # The public site matches the pattern above, but is never a local address:
+  # rewriting it would turn every olamundo.pl in the content into this computer's.
+  [ "$siteurl" != "$SITE_URL" ] \
+    || die "snapshot ma adres strony publicznej ($SITE_URL), a nie lokalny; nic nie zmieniono"
 
   # --delete would empty the volume if the snapshot had no WordPress files.
   # Captured first: with pipefail, "restic ls | grep -q" can fail when grep exits early.
@@ -136,32 +153,73 @@ start() {
   echo "== Gotowe: snapshot ${id:0:8}"
 }
 
+# The forms a whole URL (scheme://host[:port]) is written in: plain,
+# JSON-escaped (http:\/\/), URL-encoded (either case) and double-encoded.
+url_forms() {
+  local u=$1 e
+  printf '%s\n' "$u" "${u//\//\\/}"
+  e=${u//:/%3A}; printf '%s\n' "${e//\//%2F}"
+  e=${u//:/%3a}; printf '%s\n' "${e//\//%2f}"
+  e=${u//:/%253A}; printf '%s\n' "${e//\//%252F}"
+}
+
+# The forms a host[:port] is written in: plain, and with the colon
+# URL-encoded (either case) and double-encoded (one form without a port).
+host_forms() {
+  local h=$1
+  case $h in
+    *:*) printf '%s\n' "$h" "${h/:/%3A}" "${h/:/%3a}" "${h/:/%253A}" ;;
+    *) printf '%s\n' "$h" ;;
+  esac
+}
+
 # Rewrites the DB from the address the snapshot was made at ($1) to
-# $LOCAL_URL, then checks that the old one is gone. Replaces host:port, so
-# every form of the URL is covered (http://, http:\/\/, //), plus the
-# URL-encoded host%3Aport. WP-CLI unserializes PHP-serialized values and
-# serializes them again (sed on a dump would break them). guid is left alone:
-# it is an identifier, not a link (WordPress's own advice), and is never shown.
+# $LOCAL_URL, then checks that the old one is gone. The scheme may change
+# (http://<host>:8000 on the Mac, https://olamundo.<domain> behind the proxy),
+# so whole URLs go first, in every form (url_forms); then the old host alone
+# (host_forms), which catches the rest, e.g. protocol-relative //host. WP-CLI
+# unserializes PHP-serialized values and serializes them again (sed on a dump
+# would break them). guid is an identifier, not a link (WordPress's own
+# advice; RSS is off), so from an http address it is left alone: such a guid
+# (localhost:8000, *.home.arpa) is in FORBID everywhere. From the proxy's
+# https address it is rewritten too: the Mac doesn't know that name (it stays
+# out of this public repo), so FORBID there couldn't catch it, e.g. when a
+# theme falls back to an attachment's guid.
 readdress() {
-  local old=${1#http://} new=${LOCAL_URL#http://}
-  local args=(--all-tables-with-prefix --skip-columns=guid)
-  echo "== Adres $1 -> $LOCAL_URL"
-  # The colon also URL-encoded (either case) and double-encoded.
-  local i olds=("$old" "${old/:/%3A}" "${old/:/%3a}" "${old/:/%253A}")
-  local news=("$new" "${new/:/%3A}" "${new/:/%3a}" "${new/:/%253A}")
+  local oldurl=$1 newurl=$LOCAL_URL
+  local old=${oldurl#*://} new=${newurl#*://}
+  local args=(--all-tables-with-prefix)
+  [ "${oldurl%%://*}" = https ] || args+=(--skip-columns=guid)
+  echo "== Adres $oldurl -> $newurl"
+  local i olds news
+  mapfile -t olds < <(url_forms "$oldurl")
+  mapfile -t news < <(url_forms "$newurl")
   for i in "${!olds[@]}"; do
     sr "${olds[$i]}" "${news[$i]}" "${args[@]}" --report-changed-only
   done
-  # What is left: every form above, and the old host name alone (any other
-  # form), unless it is localhost (a word that may appear legitimately).
-  local checks=("${olds[@]}") form n
+  # A host without a port has one form where the other has four: the plain
+  # one then stands for all of them.
+  local oh nh
+  mapfile -t oh < <(host_forms "$old")
+  mapfile -t nh < <(host_forms "$new")
+  for i in "${!oh[@]}"; do
+    sr "${oh[$i]}" "${nh[$i]:-${nh[0]}}" "${args[@]}" --report-changed-only
+  done
+  # What is left: every form of the old host, and the old host name alone
+  # (any other form), unless it is localhost (a word that may appear
+  # legitimately); with a new scheme, also the new host under the old one
+  # (a form the first pass missed, e.g. mixed-case encoding).
+  local checks=("${oh[@]}") form n
   [ "${old%:*}" = localhost ] || checks+=("${old%:*}")
+  if [ "${oldurl%%://*}" != "${newurl%%://*}" ]; then
+    mapfile -t -O "${#checks[@]}" checks < <(url_forms "${oldurl%%://*}://$new")
+  fi
   for form in "${checks[@]}"; do
     n=$(sr "$form" x "${args[@]}" --dry-run --format=count)
     [ "$n" = 0 ] || die "po zamianie w bazie zostało $n wystąpień '$form'; nie zapisuj tego stanu (make start jeszcze raz)"
   done
-  [ "$(wp option get siteurl)" = "$LOCAL_URL" ] && [ "$(wp option get home)" = "$LOCAL_URL" ] \
-    || die "po zamianie siteurl/home to nie $LOCAL_URL"
+  [ "$(wp option get siteurl)" = "$newurl" ] && [ "$(wp option get home)" = "$newurl" ] \
+    || die "po zamianie siteurl/home to nie $newurl"
 }
 
 # wp search-replace that fails when WP-CLI skips a table: it skips tables
@@ -241,18 +299,23 @@ site_guard() {
   [ -f "$SITE/.mirrola-site" ] || die "$SITE nie wygląda na repo strony (brak .mirrola-site)"
 }
 
-# WordPress answers only to its own address (siteurl http://<WP_HOST>:8000):
-# WP_HOST points to 127.0.0.1 in this container (extra_hosts), and this
-# forwards 127.0.0.1:8000 to the wordpress service. A TCP forward keeps the
-# Host header as the crawler sends it.
+# WordPress answers only to its own address ($LOCAL_URL). Without the proxy
+# (http://<WP_HOST>:8000) WP_HOST points to 127.0.0.1 in this container
+# (extra_hosts), and this forwards 127.0.0.1:8000 to the wordpress service; a
+# TCP forward keeps the Host header as the crawler sends it. Behind the proxy
+# (https://olamundo.<PROXY_DOMAIN>) the name points to the host (extra_hosts:
+# host-gateway), where Caddy answers with the real certificate.
 wp_proxy() {
   getent hosts wordpress >/dev/null || die "kontener wordpress nie działa (make start)"
-  socat TCP-LISTEN:8000,bind=127.0.0.1,fork,reuseaddr TCP:wordpress:8000 2>/dev/null &
+  if [ -z "$PROXY_DOMAIN" ]; then
+    socat TCP-LISTEN:8000,bind=127.0.0.1,fork,reuseaddr TCP:wordpress:8000 2>/dev/null &
+  fi
   local i
   for i in $(seq 30); do
     curl -fsS -o /dev/null "$LOCAL_URL/" 2>/dev/null && return
     sleep 1
   done
+  [ -z "$PROXY_DOMAIN" ] || die "WordPress nie odpowiada pod $LOCAL_URL (make start? Caddy na tym komputerze?)"
   die "lokalny WordPress nie odpowiada (make start)"
 }
 

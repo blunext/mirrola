@@ -7,7 +7,8 @@
 #   make start                 # put the latest R2 snapshot into the local WordPress (files
 #                              # volume: only differences; DB: replaced) and start it.
 #                              # Whatever wasn't snapshotted is lost.
-#   (write in http://<WP_HOST>:8000/wp-admin; WP_HOST in wordpress/.env, Mac: localhost)
+#   (write in <WP_URL>/wp-admin: http://<WP_HOST>:8000, Mac: localhost; on one
+#   https://olamundo.<PROXY_DOMAIN>, behind the lab's HTTPS proxy; wordpress/.env)
 #   make stop [MSG="..."]      # asks whether to push the changes to R2 (make snapshot),
 #                              # then stops WordPress and the DB
 #   make snapshot [MSG="..."]  # push the current state to R2 (MSG becomes a snapshot tag)
@@ -55,6 +56,10 @@ MSG         ?=
 ENV_VALUE = $(strip $(shell sed -n 's/^$(1)=//p' wordpress/.env 2>/dev/null | sed 's/[[:space:]]*\#.*//' | tr -d \"\' | tail -n 1))
 WP_HOST := $(or $(call ENV_VALUE,WP_HOST),localhost)
 WP_BIND := $(or $(call ENV_VALUE,WP_BIND),127.0.0.1)
+# WordPress's address (olamundo.sh's LOCAL_URL): behind the HTTPS proxy, else
+# on port 8000.
+PROXY_DOMAIN := $(call ENV_VALUE,PROXY_DOMAIN)
+WP_URL := $(if $(PROXY_DOMAIN),https://olamundo.$(PROXY_DOMAIN),http://$(WP_HOST):8000)
 # The panel checks the preview on 127.0.0.1: any other address would break it.
 ifeq ($(filter 127.0.0.1 0.0.0.0,$(WP_BIND)),)
 $(error WP_BIND w wordpress/.env musi być 127.0.0.1 albo 0.0.0.0, jest: $(WP_BIND))
@@ -111,7 +116,7 @@ start:
 	cd wordpress && docker compose stop wordpress
 	$(TOOLS) tools-restore start
 	cd wordpress && docker compose up -d --wait wordpress
-	@echo "WordPress: http://$(WP_HOST):8000"
+	@echo "WordPress: $(WP_URL)"
 
 # Ends a session: asks whether to push the changes to R2 first (t/n, no
 # default), then stops the whole stack (data stays in the volumes). A failed
