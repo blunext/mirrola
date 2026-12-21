@@ -68,28 +68,21 @@ właściciela (poza tym repo). Na Macu panel nie jest potrzebny.
 4. `make start` (pierwszy raz pobiera ok. 570 MB z R2). Snapshot dostaje adres tego komputera
    (`wp search-replace`); `make start` zatrzymuje się, jeśli w bazie zostałby stary adres.
 
-## Praca awaryjna na Macu
+## Praca na Macu (awaryjnie albo z wygody)
 
-Kiedy `one` nie działa albo jest naprawiana.
+Nigdy nie pisze się w dwóch miejscach naraz, więc `one` zostaje włączona. Zasada: **kto
+skończył, zapisuje do R2; druga strona przed pracą robi `make start`** (zawsze ostatni snapshot).
 
-1. **Najpierw „Zapisz teraz” na `one`**, jeśli jeszcze działa.
-2. **Wyłącz panel i WordPressa na `one`** (od razu, a jeśli `one` nie działa, to jak tylko
-   wróci, zanim ktoś z niej skorzysta):
-   ```bash
-   sudo systemctl disable --now olamundo-panel
-   cd ~/mirrola/wordpress && docker compose stop
-   ```
-   Zatrzymany WordPress nie wstaje sam po restarcie `one` (`restart: unless-stopped`),
-   a wyłączony panel też nie. Inaczej `one` po restarcie pokazałaby starą wersję: ktoś
-   mógłby w niej pisać albo kliknąć „Wyślij” (stara strona na olamundo.pl i nowszy snapshot
-   w R2 niż praca z Maca).
-3. Na Macu: `make start` (ostatni snapshot z R2 → http://localhost:8000).
-4. Praca i publikacja przez `make` (sekcje niżej), na koniec `make stop` z „t” (zapis do R2).
-5. Powrót na `one`: `cd ~/mirrola && make start` (ostatni snapshot, czyli zmiany z Maca), potem
-   `sudo systemctl enable --now olamundo-panel`. Dopiero wtedy znów pisze się na `one`.
+1. **`one` → Mac:** na `one` „Zapisz teraz” (jeśli działa), na Macu `make start`
+   (ostatni snapshot z R2 → http://localhost:8000).
+2. Praca i publikacja przez `make` (sekcje niżej), na koniec `make stop` z „t” (zapis do R2).
+3. **Mac → `one`: od razu** na `one` `cd ~/mirrola && make start` (ostatni snapshot, czyli
+   zmiany z Maca).
 
-**Pułapka:** `make start` zastępuje WordPressa ostatnim snapshotem. Jeśli ktoś pisał na `one`
-po zapisie z punktu 1, `make start` na `one` po powrocie skasuje te zmiany.
+**Pułapki:** `make start` zastępuje WordPressa ostatnim snapshotem. Między punktami 2 i 3 `one`
+pokazuje starą wersję: pisanie tam albo „Wyślij” w tym czasie = stara strona na olamundo.pl
+i snapshot w R2 nowszy niż praca z Maca. A to, co ktoś napisał na `one` bez „Zapisz teraz”,
+`make start` na Macu pominie, a późniejszy `make start` na `one` skasuje.
 
 ## Polecenia (właściciel)
 
@@ -97,8 +90,8 @@ po zapisie z punktu 1, `make start` na `one` po powrocie skasuje te zmiany.
 make start      # ostatni snapshot z R2 → WordPress na http://<WP_HOST>:8000; kasuje
                 # niezapisane zmiany (na one tylko przy odbudowie i po pracy na Macu)
 make snapshot   # zapis do R2 (MSG="..." → znacznik)
-make stop       # pyta, czy zapisać do R2, potem zatrzymuje WordPressa (na one: także
-                # dla autorów, aż do make start; nie wstaje sam po restarcie)
+make stop       # pyta, czy zapisać do R2, potem zatrzymuje WordPressa (nie wstaje sam
+                # po restarcie; na one wyłącza go autorom, aż do make start)
 ```
 
 ## Publikacja
