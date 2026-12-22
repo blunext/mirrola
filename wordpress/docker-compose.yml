@@ -17,7 +17,7 @@ x-wp-env: &wp-env
 
 services:
   db:
-    image: mariadb:10.6
+    image: mariadb:11.4
     restart: unless-stopped
     container_name: db
     environment:
@@ -26,17 +26,24 @@ services:
       MYSQL_USER: ${MYSQL_USER}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD}
     volumes:
-      - db_data:/var/lib/mysql
+      # The volume's name follows the major version: an upgrade starts with an
+      # empty volume (the image sets the passwords from .env only then) that
+      # make start fills from R2; the old volume stays as the way back.
+      - db_data_11:/var/lib/mysql
     networks:
       - wordpress_network
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p${MYSQL_ROOT_PASSWORD}"]
+      # The image's own script, with its own healthcheck user (no password here).
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 10s
-      timeout: 1s
+      timeout: 5s
       retries: 5
+      # The first start creates the database files.
+      start_period: 1m
+      start_interval: 2s
 
   wordpress:
-    image: wordpress:7.1.5-php8.4-apache
+    image: wordpress:7.2.0-php8.4-apache
     depends_on:
       db:
         condition: service_healthy
@@ -135,7 +142,7 @@ services:
           mode: 01777
 
 volumes:
-  db_data:
+  db_data_11:
   wp_files:
   # restic's cache (owned by uid 33, the tools user)
   tools_cache:
