@@ -67,7 +67,12 @@ services:
     networks:
       - wordpress_network
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000"]
+      # Behind the proxy the check must look like https (the header Caddy sets,
+      # see wp-config.php). Otherwise WordPress spawns WP-Cron at http://, which
+      # Caddy only redirects: no task runs, and the 60 s cron lock, renewed by
+      # every check, stops real visits from spawning it too. Without
+      # PROXY_DOMAIN (Mac) the value is empty and curl sends no such header.
+      test: ["CMD", "curl", "-f", "-H", "X-Forwarded-Proto: ${PROXY_DOMAIN:+https}", "http://localhost:8000"]
       interval: 1m
       timeout: 10s
       retries: 3
