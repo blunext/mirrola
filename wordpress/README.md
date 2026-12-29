@@ -1,125 +1,144 @@
-# WordPress olamundo.pl
+# WordPress for olamundo.pl
 
-WordPress działa cały czas na serwerze `one` w sieci domowej:
-**https://olamundo.\<domena labu\>** (pisanie w `/wp-admin`). Nic nie trzeba uruchamiać.
-Zapis, podgląd i publikację robi się przyciskami w panelu: **https://panel.\<domena labu\>**.
-Domena labu to `PROXY_DOMAIN` z `wordpress/.env` na `one` (dokładne adresy podaje
-właściciel; nie ma ich w tym publicznym repo). Przed WordPressem, panelem i podglądem stoi
-serwer HTTPS labu (Caddy, z prawdziwym certyfikatem), opisany w przepisie właściciela.
-Adresy działają tylko z urządzeń wpuszczonych przez zaporę w sieci domowej.
+WordPress runs all the time on the server `one` in the home network:
+**https://olamundo.\<lab domain\>** (write in `/wp-admin`). Nothing needs to be started.
+Saving, previewing and publishing are buttons in the panel: **https://panel.\<lab domain\>**.
+The lab domain is `PROXY_DOMAIN` in `wordpress/.env` on `one` (the owner gives out the exact
+addresses; they are not in this public repo). In front of WordPress, the panel and the preview
+stands the lab's HTTPS server (Caddy, with a real certificate), described in the owner's notes.
+The addresses work only from devices the firewall lets through, in the home network.
 
-Kopią zapasową jest snapshot w Cloudflare R2 (restic): powstaje przy „Zapisz teraz” i przy
-„Wyślij na olamundo.pl”. Automatycznego zapisu nie ma. Jeśli `one` padnie, przepada to, co
-napisano od ostatniego zapisu.
+The backup is a snapshot in Cloudflare R2 (restic), made by "Zapisz teraz" (save now) and by
+"Wyślij na olamundo.pl" (publish). There is no automatic backup. If `one` dies, whatever was
+written since the last save is lost.
 
-Mac to tylko awaryjna możliwość (sekcja „Praca awaryjna na Macu”). WordPress pracuje zawsze
-w jednym miejscu, nigdy w dwóch naraz.
+The Mac is used as a fallback or for convenience (section "Working on the Mac"). Write in one
+place only, never in two at once.
 
-Polecenia `make` uruchamia się w katalogu głównym repo. Na komputerze potrzebne są Docker,
-`git` i `make`; wszystko inne działa w kontenerze narzędzi (`tools/`).
+Run the `make` commands in the root of the repo. The computer needs Docker, `git` and `make`;
+everything else runs in the tools container (`tools/`).
 
-## Panel (przyciski)
+## The panel (buttons)
 
-- **Zapisz teraz**: zapis do R2 (to samo co `make snapshot`).
-- **Pokaż, jak będzie wyglądać**: kopia strony z obecnego WordPressa i jej podgląd pod
-  https://podglad.\<domena labu\> (to samo co `make crawl` + `make serve`).
-- **Wyślij na olamundo.pl**: zapis, kopia strony, podgląd na Pages i olamundo.pl naraz
-  (`make snapshot`, `crawl`, `publish`, `release`), bez oglądania podglądu na Pages.
+The panel is in Polish:
 
-Panel robi naraz tylko jedną rzecz. Kroki mają limity czasu, np. zapis 15 min, kopia strony
-12 min: zawieszony krok zostaje przerwany z komunikatem. „Kopiuj logi” kopiuje cały log
-ostatniej akcji (do wysłania administratorowi). Kiedy WordPress jest wyłączony, panel nie
-pokazuje przycisków, tylko „Daj znać administratorowi”.
+- **Zapisz teraz** (save now): backup to R2 (same as `make snapshot`).
+- **Pokaż, jak będzie wyglądać** (show what it will look like): a copy of the site made from the
+  current WordPress, with a preview at https://podglad.\<lab domain\> (same as `make crawl` +
+  `make serve`).
+- **Wyślij na olamundo.pl** (send to olamundo.pl): backup, copy of the site, preview on Pages and
+  olamundo.pl in one go (`make snapshot`, `crawl`, `publish`, `release`), without stopping to
+  look at the preview on Pages.
 
-Panel nie ma logowania: każdy, kto do niego dotrze, może wysłać stronę na olamundo.pl. Dostęp
-ogranicza zapora w sieci domowej (tylko wybrane urządzenia).
+The panel does one thing at a time. Steps have time limits, e.g. backup 15 min, copy of the site
+12 min: a step that hangs is stopped with a message. "Kopiuj logi" (copy logs) copies the whole
+log of the last action (to send to the administrator). When WordPress is off, the panel shows no
+buttons, only "Daj znać administratorowi" (tell the administrator).
 
-Panel działa na `one` jako usługa systemd `olamundo-panel`, zbudowana przez
-`make panel-build` (program `olamundo-panel` w katalogu głównym repo, poza gitem; po
-`git pull` zbudować od nowa i zrestartować usługę). Instalację na `one` opisuje przepis
-właściciela (poza tym repo). Na Macu panel nie jest potrzebny.
+The panel has no login: anyone who can reach it can publish to olamundo.pl. Access is limited by
+the firewall in the home network (chosen devices only).
 
-## Nowy komputer (`one` albo awaryjnie Mac)
+On `one` the panel is the systemd service `olamundo-panel`, built with `make panel-build` (the
+program `olamundo-panel` in the root of the repo, not in git; after `git pull` build it again and
+restart the service). Its installation on `one` is described in the owner's notes (outside this
+repo). The Mac doesn't need the panel.
 
-1. Docker (ok. 3 GB wolnego miejsca na jego dysku: obrazy i dane WordPressa) i klon tego
-   repo (`git clone https://github.com/blunext/mirrola.git`).
-2. `wordpress/.env` według `.env.example`. Wartości (hasła bazy, salty, hasło resticu,
-   token R2) są w menedżerze haseł właściciela; bez hasła resticu snapshotów nie da się
-   odczytać. Między komputerami różnią się tylko cztery:
+## A new computer (`one`, or the Mac as a fallback)
+
+1. Docker (about 3 GB free on its disk: images and WordPress data) and a clone of this repo
+   (`git clone https://github.com/blunext/mirrola.git`).
+2. `wordpress/.env`, based on `.env.example`. The values (DB passwords, salts, restic password,
+   R2 token) are in the owner's password manager; without the restic password the snapshots
+   can't be read. Only four differ between computers:
 
    | | `one` | Mac |
    |---|---|---|
-   | `PROXY_DOMAIN` (WordPress pod `https://olamundo.<PROXY_DOMAIN>`) | domena labu | puste |
-   | `WP_HOST` (bez `PROXY_DOMAIN` adres `http://<WP_HOST>:8000`) | `olamundo.home.arpa` | `localhost` (albo puste) |
-   | `WP_BIND` (gdzie słuchają porty) | `127.0.0.1` (z sieci tylko przez HTTPS) | `127.0.0.1` (albo puste) |
-   | `PUBLISHER` (podpis commitów publikacji) | `one` | `mac` |
+   | `PROXY_DOMAIN` (WordPress at `https://olamundo.<PROXY_DOMAIN>`) | lab domain | empty |
+   | `WP_HOST` (without `PROXY_DOMAIN` the address is `http://<WP_HOST>:8000`) | `olamundo.home.arpa` | `localhost` (or empty) |
+   | `WP_BIND` (where the ports listen) | `127.0.0.1` (from the network only through HTTPS) | `127.0.0.1` (or empty) |
+   | `PUBLISHER` (signs the publishing commits) | `one` | `mac` |
 
-   `WP_HOST` i `PROXY_DOMAIN` ustawia się tylko w `.env`, nie w wierszu poleceń: kontener
-   narzędzi czyta `.env` sam, więc zmienna z powłoki rozjechałaby się z nim. Z
-   `PROXY_DOMAIN` kopia strony (`make crawl`, `make check`, „Pokaż”, „Wyślij”) idzie przez
-   serwer HTTPS na tym komputerze: bez niego nie zadziała (wtedy praca awaryjna na Macu).
-3. Klucz wdrożeniowy do repo strony (tylko do publikacji): **jeden wspólny dla Maca i `one`**,
-   w menedżerze haseł. Nie generuj nowego. Wklej oba pliki do `wordpress/deploy/`:
-   `olamundo_deploy_key` i `olamundo_deploy_key.pub`.
-   - **`one` (Linux): bez `chmod`.** Kontener narzędzi (uid 33) musi móc przeczytać klucz
-     i pisać do `.check/` (grupa 33); prawa ustawia skrypt przygotowania z przepisu
-     właściciela (uruchom go po wklejeniu). `chmod 600` odciąłby kontener od klucza i „Wyślij”
-     przestałoby działać.
+   Set `WP_HOST` and `PROXY_DOMAIN` only in `.env`, not on the command line: the tools container
+   reads `.env` itself, so a shell variable would disagree with it. With `PROXY_DOMAIN` the copy
+   of the site (`make crawl`, `make check`, "Pokaż", "Wyślij") goes through the HTTPS server on
+   this computer and doesn't work without it (then work on the Mac instead).
+3. The deploy key for the site repo (only for publishing): **one key shared by the Mac and
+   `one`**, in the password manager. Don't generate a new one. Put both files in
+   `wordpress/deploy/`: `olamundo_deploy_key` and `olamundo_deploy_key.pub`.
+   - **`one` (Linux): no `chmod`.** The tools container (uid 33) must be able to read the key
+     and write to `.check/` (group 33); the preparation script from the owner's notes sets the
+     permissions (run it after adding the files). `chmod 600` would cut the container off from
+     the key and "Wyślij" would stop working.
    - **Mac:**
      ```bash
      cd wordpress && mkdir -p deploy && chmod 700 deploy
-     # wklej oba pliki, potem:
+     # add both files, then:
      chmod 600 deploy/olamundo_deploy_key
      ```
-4. `make start` (pierwszy raz pobiera ok. 570 MB z R2). Snapshot dostaje adres tego komputera
-   (`wp search-replace`); `make start` zatrzymuje się, jeśli w bazie zostałby stary adres.
+4. `make start` (the first time it downloads about 570 MB from R2). The snapshot gets this
+   computer's address (`wp search-replace`); `make start` stops if the old address would remain
+   in the database.
 
-## Praca na Macu (awaryjnie albo z wygody)
+## Working on the Mac (fallback or convenience)
 
-Nigdy nie pisze się w dwóch miejscach naraz, więc `one` zostaje włączona. Zasada: **kto
-skończył, zapisuje do R2; druga strona przed pracą robi `make start`** (zawsze ostatni snapshot).
+Nobody ever writes in two places at once, so `one` stays on. The rule: **whoever finishes saves
+to R2; the other side runs `make start` before working** (always the latest snapshot).
 
-1. **`one` → Mac:** na `one` „Zapisz teraz” (jeśli działa), na Macu `make start`
-   (ostatni snapshot z R2 → http://localhost:8000).
-2. Praca i publikacja przez `make` (sekcje niżej), na koniec `make stop` z „t” (zapis do R2).
-3. **Mac → `one`: od razu** na `one` `cd ~/mirrola && make start` (ostatni snapshot, czyli
-   zmiany z Maca).
+1. **`one` → Mac:** "Zapisz teraz" on `one` (if it works), then `make start` on the Mac
+   (latest snapshot from R2 → http://localhost:8000).
+2. Work and publish with `make` (sections below), and finish with `make stop`, answering "t"
+   (yes: save to R2).
+3. **Mac → `one`: right away**, on `one`: `cd ~/mirrola && make start` (latest snapshot, i.e. the
+   changes from the Mac).
 
-**Pułapki:** `make start` zastępuje WordPressa ostatnim snapshotem. Między punktami 2 i 3 `one`
-pokazuje starą wersję: pisanie tam albo „Wyślij” w tym czasie = stara strona na olamundo.pl
-i snapshot w R2 nowszy niż praca z Maca. A to, co ktoś napisał na `one` bez „Zapisz teraz”,
-`make start` na Macu pominie, a późniejszy `make start` na `one` skasuje.
+**Traps:** `make start` replaces WordPress with the latest snapshot. Between steps 2 and 3 `one`
+shows the old version: writing there or "Wyślij" at that time means the old site on olamundo.pl
+and a snapshot in R2 newer than the work from the Mac. And whatever was written on `one` without
+"Zapisz teraz" is missed by `make start` on the Mac, and deleted by the later `make start` on
+`one`.
 
-## Polecenia (właściciel)
+## Commands (owner)
 
 ```bash
-make start      # ostatni snapshot z R2 → WordPress pod adresem tego komputera; kasuje
-                # niezapisane zmiany (na one tylko przy odbudowie i po pracy na Macu)
-make snapshot   # zapis do R2 (MSG="..." → znacznik)
-make stop       # pyta, czy zapisać do R2, potem zatrzymuje WordPressa (nie wstaje sam
-                # po restarcie; na one wyłącza go autorom, aż do make start)
+make start      # latest snapshot from R2 → WordPress at this computer's address; deletes
+                # unsaved changes (on one only when rebuilding it, after work on the Mac
+                # and after a change of MariaDB's major version)
+make snapshot   # save to R2 (MSG="..." → tag)
+make stop       # asks whether to save to R2 (t = yes, n = no), then stops WordPress (it
+                # doesn't come back after a reboot; on one the authors lose it until make start)
 ```
 
-## Publikacja
+## Changing MariaDB's major version
+
+A new major version (e.g. 11 → 12) gets a new, empty volume in `docker-compose.yml`
+(`db_data_<version>`), which only `make start` fills. The order on every computer:
+
+1. "Zapisz teraz" or `make snapshot`, **before** `git pull` (if there are unsaved changes here).
+2. `git pull`
+3. `make start`
+
+The old volume stays as the way back.
+
+## Publishing
 
 ```bash
-make crawl      # kopia strony z WordPressa do repo strony (wolumen "site")
-make serve      # podgląd na http://<WP_HOST>:8081 (Ctrl-C kończy)
-make publish    # podgląd na Pages: https://development.olamundo-3xg.pages.dev
+make crawl      # copy of the site from WordPress into the site repo (volume "site")
+make serve      # preview at http://<WP_HOST>:8081 (Ctrl-C stops it)
+make publish    # preview on Pages: https://development.olamundo-3xg.pages.dev
 make release    # olamundo.pl
 ```
 
-Po każdej zmianie wtyczek, WordPressa albo PHP: `make check` (raport w `.check/report.txt`).
+After every change of plugins, WordPress or PHP: `make check` (report in `.check/report.txt`).
 
 ## WP-CLI
 
 ```bash
-cd wordpress && docker compose run --rm --entrypoint wp tools --path=/data/public_html <polecenie>
+cd wordpress && docker compose run --rm --entrypoint wp tools --path=/data/public_html <command>
 ```
 
-Pliki WordPressa są tu tylko do odczytu; baza jest zapisywalna. Adresy w bazie zmienia się
-przez `wp search-replace` (rozumie zserializowane dane PHP), nigdy `sed` na dumpie.
+The WordPress files are read-only here; the database is writable. Change addresses in the
+database with `wp search-replace` (it understands serialized PHP data), never with `sed` on a dump.
 
-W historii gita: pierwszy import ze starego hostingu (`sync-from-host.sh`, ten README
-w starszej wersji; commit e01a86f i wcześniejsze) i panel „na komputer” (Docker Desktop,
-Windows, „Zacznij/Zakończ pracę”; przed commitem 1e13da1).
+In the git history: the first import from the old hosting (`sync-from-host.sh`, an older version
+of this README; commit e01a86f and earlier) and the per-computer panel (Docker Desktop, Windows,
+"Zacznij/Zakończ pracę"; before commit 1e13da1).
