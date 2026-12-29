@@ -141,4 +141,4 @@ database with `wp search-replace` (it understands serialized PHP data), never wi
 
 In the git history: the first import from the old hosting (`sync-from-host.sh`, an older version
 of this README; commit e01a86f and earlier) and the per-computer panel (Docker Desktop, Windows,
-"Zacznij/Zakończ pracę"; before commit 1e13da1).
+"Zacznij/Zakończ pracę"; before commit 7621275).
